@@ -156,7 +156,7 @@ class Listener:
         @tool
         def ask_where_someone_is() -> str:
             """Use when the sender has seen a person sleeping or working outside in the cold."""
-            return self._do("ask_where_someone_is", lambda: Outcome("ask", {"missing": "place"}, []))
+            return self._do("ask_where_someone_is", desk.ask_where)
 
         @tool
         def agree() -> str:

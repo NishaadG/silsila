@@ -57,3 +57,8 @@ def test_reading(message, intent, kind, size, missing):
 
 def test_an_adult_age_is_not_turned_into_a_size():
     assert read("sweater chahiye, 45 saal").missing == ("size",)
+
+
+@pytest.mark.parametrize("text", ["woh aaya hi nahi", "abhi tak nahi mila", "it has not arrived", "वो आया ही नहीं"])
+def test_still_waiting_is_not_dropping_out(text):
+    assert read(text).intent == "status"

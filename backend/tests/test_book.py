@@ -6,7 +6,6 @@ from factory import neighbourhood, person, story
 
 from silsila import rules
 from silsila.book import COLD_NIGHT, NORMAL, Book, Member
-from silsila.domain import Priority
 from silsila.run import RuleBroken, Trouble
 
 NOW = datetime(2026, 12, 19, 20, 0)

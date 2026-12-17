@@ -7,7 +7,6 @@ model speaks only to the person who just wrote, so it cannot pass anybody's deta
 from __future__ import annotations
 
 import re
-from datetime import datetime
 
 from .book import Book, Message
 from .domain import Link
@@ -48,6 +47,11 @@ TEXTS: dict[str, tuple[str, str, str]] = {
         "दोनों तैयार हैं। {next} {area} में हैं, लगभग {km} किमी दूर। मिलने का समय और जगह बताइए, मैं पूछ लूँगी।",
         "Dono ready hain. {next} {area} mein hain, lagbhag {km} km door. Kab aur kahan milna hai batao, main pooch lungi.",
         "You both said yes. {next} is in {area}, about {km} km away. Tell me a time and a place to meet and I will ask.",
+    ),
+    "go_meet_outside": (
+        "सब तैयार हैं। वे {area} में हैं, लगभग {km} किमी दूर: {map}\n{contact} ने उन्हें देखा था और वहाँ मिलेंगे। मिलने का समय बताइए, मैं पूछ लूँगी।",
+        "Sab ready hain. Woh {area} mein hain, lagbhag {km} km door: {map}\n{contact} ne unko dekha tha aur wahan milenge. Kab aur kahan milna hai batao, main pooch lungi.",
+        "Everyone said yes. They are in {area}, about {km} km away: {map}\n{contact} saw them and will meet you there. Tell me a time and a place and I will ask.",
     ),
     "someone_is_coming": (
         "{giver} {gets} लेकर आएँगे। मिलने का समय तय होते ही बताऊँगी। मिल जाए तो \"मिल गया\" लिखिए।",
@@ -227,7 +231,12 @@ def put(book: Book, message: Message) -> str:
     if message.kind != "join_chain":
         by = {"by": _name(book, d["by"], lang)} if "by" in d else {}
         extra = {k: d[k] for k in ("area", "when", "place") if k in d}
-        return say(message.kind, lang, **words, **by, **extra)
+        kind = message.kind
+        if kind == "go_meet" and (contact := book.members[link.receiver].contact):
+            # Nobody outside has an address, so the giver needs the spot itself.
+            kind = "go_meet_outside"
+            extra |= {"contact": _name(book, contact, lang), "map": f"https://maps.google.com/?q={d['lat']:.5f},{d['lon']:.5f}"}
+        return say(kind, lang, **words, **by, **extra)
 
     gets, gives = d["gets"], d["gives"]
     run = book.runs[d["run"]]
@@ -249,5 +258,22 @@ def put(book: Book, message: Message) -> str:
     return say("join_gives" if words["after"] else "join_gives_last", lang, **words)
 
 
-def time_words(at: datetime) -> str:
-    return at.strftime("%I:%M %p").lstrip("0")
+BUTTONS = {
+    "yes_no": (("हाँ", "नहीं"), ("Haan", "Nahi"), ("Yes", "No")),
+    "got_it": (("मिल गया", "फिट नहीं आ रहा"), ("Mil gaya", "Fit nahi aa raha"), ("Got it", "It doesn't fit")),
+    "location": (("लोकेशन भेजें",), ("Location bhejo",), ("Send location",)),
+}
+ASKS = {
+    "join_chain": "yes_no", "reminder": "yes_no", "meeting_suggested": "yes_no",
+    "meeting_agreed": "got_it", "someone_is_coming": "got_it", "did_it_arrive": "got_it",
+}  # fmt: skip
+
+
+def buttons(book: Book, message: Message) -> tuple[str, ...]:
+    """Quick answers to offer with a message."""
+    which = ASKS.get(message.kind)
+    link = message.data.get("link")
+    if which == "got_it" and link and book.members[link.giver].reach == message.to:
+        return ()  # the giver is not the one receiving
+    lang = message.data["language"] if message.data["language"] in LANGUAGES else "hinglish"
+    return BUTTONS[which][LANGUAGES.index(lang)] if which else ()

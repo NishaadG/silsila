@@ -100,6 +100,11 @@ class Desk:
         messages = self.book.agree_meeting(self._subject(), self.now)
         return Outcome("meeting_agreed", {"when": meeting.when, "place": meeting.place}, messages)
 
+    def ask_where(self, kind: str | None = None) -> Outcome:
+        """The next location they send is where that person is, not where they are."""
+        self.book.unfinished[self.sender] = ("outside", kind)
+        return Outcome("ask", {"missing": "place", "intent": "outside", "kind": kind}, [])
+
     def agree(self) -> Outcome:
         subject = self._subject()
         run = self.book.run_of(subject)
@@ -176,7 +181,7 @@ class Desk:
                 self.book.unfinished[self.sender] = ("offer", r.kind)
                 return Outcome("ask", {"missing": "old_size", "intent": "outgrown", "kind": r.kind}, [])
             case "outside":
-                return Outcome("ask", {"missing": "place", "intent": "outside", "kind": r.kind}, [])
+                return self.ask_where(r.kind)
         return Outcome("not_understood", {}, [])
 
 

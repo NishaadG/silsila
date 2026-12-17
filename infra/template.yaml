@@ -1,0 +1,253 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Silsila. Chains of warm clothes, run over chat.
+
+Parameters:
+  Secrets:
+    Type: String
+    Default: /silsila
+    Description: Parameter Store path holding TELEGRAM_TOKEN, TELEGRAM_SECRET, GEMINI_API_KEY and GROQ_API_KEY
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Architectures: [arm64]
+    CodeUri: ../.build
+    MemorySize: 1024
+    Timeout: 29
+    Tracing: Active
+    LoggingConfig:
+      LogFormat: JSON
+    Environment:
+      Variables:
+        TABLE: !Ref Table
+        SECRETS: !Ref Secrets
+
+Resources:
+  Table:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }
+      StreamSpecification: { StreamViewType: NEW_IMAGE }
+      SSESpecification: { SSEEnabled: true }
+
+  # Voice notes are deleted as soon as they are read. The rule is a safety net.
+  Voices:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - { Id: one-day, Status: Enabled, ExpirationInDays: 1 }
+
+  Incoming:
+    Type: AWS::SQS::Queue
+    Properties:
+      FifoQueue: true
+      VisibilityTimeout: 720
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt Failed.Arn
+        maxReceiveCount: 3
+
+  Failed:
+    Type: AWS::SQS::Queue
+    Properties:
+      FifoQueue: true
+      MessageRetentionPeriod: 1209600
+
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 40
+        ThrottlingRateLimit: 20
+
+  Web:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: silsila.lambdas.web
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - !Ref ReadSecrets
+      Events:
+        Everything:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Path: "/api/{path+}", Method: ANY }
+
+  Webhook:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: silsila.lambdas.webhook
+      Timeout: 15
+      Environment:
+        Variables: { QUEUE: !Ref Incoming }
+      Policies:
+        - SQSSendMessagePolicy: { QueueName: !GetAtt Incoming.QueueName }
+        - !Ref ReadSecrets
+      Events:
+        Telegram:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Path: /telegram, Method: POST }
+
+  Worker:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: silsila.lambdas.worker
+      Timeout: 120
+      Environment:
+        Variables:
+          VOICE_BUCKET: !Ref Voices
+          CHAIN_MACHINE: !Sub arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${AWS::StackName}-chain
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - S3CrudPolicy: { BucketName: !Ref Voices }
+        - !Ref ReadSecrets
+        - !Ref WatchChains
+        - Statement:
+            - Effect: Allow
+              Action: [transcribe:StartTranscriptionJob, transcribe:GetTranscriptionJob]
+              Resource: "*"
+      Events:
+        Queue:
+          Type: SQS
+          Properties: { Queue: !GetAtt Incoming.Arn, BatchSize: 1 }
+
+  Sender:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: silsila.lambdas.send
+      Policies:
+        - !Ref ReadSecrets
+      Events:
+        Queued:
+          Type: DynamoDB
+          Properties:
+            Stream: !GetAtt Table.StreamArn
+            StartingPosition: TRIM_HORIZON
+            BatchSize: 10
+            MaximumRetryAttempts: 5
+            FunctionResponseTypes: [ReportBatchItemFailures]
+            FilterCriteria:
+              Filters:
+                - Pattern: '{"eventName": ["INSERT"], "dynamodb": {"NewImage": {"sk": {"S": [{"prefix": "OUT#"}]}}}}'
+
+  Check:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: silsila.lambdas.check
+      Timeout: 60
+      Environment:
+        Variables:
+          CHAIN_MACHINE: !Sub arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${AWS::StackName}-chain
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - !Ref ReadSecrets
+        - !Ref WatchChains
+
+  Evening:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: silsila.lambdas.evening
+      Timeout: 60
+      Environment:
+        Variables:
+          CHAIN_MACHINE: !Sub arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${AWS::StackName}-chain
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - !Ref ReadSecrets
+        - !Ref WatchChains
+      Events:
+        BeforeDark:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: cron(30 17 * * ? *)
+            ScheduleExpressionTimezone: Asia/Kolkata
+
+  # One run per chain. It sleeps between looks, so an idle chain costs nothing.
+  Chain:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: !Sub ${AWS::StackName}-chain
+      Tracing: { Enabled: true }
+      Policies:
+        - LambdaInvokePolicy: { FunctionName: !Ref Check }
+      Definition:
+        Comment: Wait for people, remind them, and repair the chain if they go quiet
+        StartAt: WaitForReplies
+        States:
+          WaitForReplies:
+            Type: Wait
+            Seconds: 120
+            Next: LookAtChain
+          LookAtChain:
+            Type: Task
+            Resource: !GetAtt Check.Arn
+            Retry:
+              - ErrorEquals: [States.ALL]
+                IntervalSeconds: 10
+                BackoffRate: 2
+                MaxAttempts: 4
+            Next: IsItOver
+          IsItOver:
+            Type: Choice
+            Choices:
+              - { Variable: $.over, BooleanEquals: true, Next: Over }
+            Default: WaitLonger
+          WaitLonger:
+            Type: Wait
+            SecondsPath: $.wait
+            Next: LookAtChain
+          Over:
+            Type: Succeed
+
+  ReadSecrets:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: ssm:GetParametersByPath
+            Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${Secrets}
+
+  WatchChains:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: states:StartExecution
+            Resource: !Sub arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${AWS::StackName}-chain
+
+  # Tells us if messages are failing.
+  StuckMessages:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: A message could not be handled after three tries
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{ Name: QueueName, Value: !GetAtt Failed.QueueName }]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+Outputs:
+  Url:
+    Value: !Sub https://${Api}.execute-api.${AWS::Region}.amazonaws.com
+  Table:
+    Value: !Ref Table

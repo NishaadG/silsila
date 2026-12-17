@@ -123,11 +123,15 @@ class Dynamo:
                         }
                     }
                 )
-            for to, text in _by_person(sent):
-                out = {**self._key(town_id, f"OUT#{time.time_ns()}-{uuid4().hex[:6]}"), "ttl": soon}
-                writes.append(
-                    {"Put": {"TableName": self.table, "Item": {**out, "to": {"S": to}, "text": {"S": text}}}}
-                )
+            for to, text, buttons in _by_person(sent):
+                out = {
+                    **self._key(town_id, f"OUT#{time.time_ns()}-{uuid4().hex[:6]}"),
+                    "ttl": soon,
+                    "to": {"S": to},
+                    "text": {"S": text},
+                    "buttons": {"L": [{"S": b} for b in buttons]},
+                }
+                writes.append({"Put": {"TableName": self.table, "Item": out}})
             try:
                 self.db.transact_write_items(TransactItems=writes)
                 return town
@@ -139,12 +143,13 @@ class Dynamo:
         raise Conflict(town_id)
 
 
-def _by_person(sent: list[Sent]) -> list[tuple[str, str]]:
-    """One message per person, in the order things happened."""
-    joined: dict[str, list[str]] = {}
+def _by_person(sent: list[Sent]) -> list[tuple[str, str, tuple[str, ...]]]:
+    """One message per person, in the order things happened. The last question's buttons win."""
+    joined: dict[str, tuple[list[str], tuple[str, ...]]] = {}
     for message in sent:
-        joined.setdefault(message.to, []).append(message.text)
-    return [(to, "\n\n".join(texts)) for to, texts in joined.items()]
+        texts, buttons = joined.get(message.to, ([], ()))
+        joined[message.to] = ([*texts, message.text], message.buttons or buttons)
+    return [(to, "\n\n".join(texts), buttons) for to, (texts, buttons) in joined.items()]
 
 
 def open_store() -> Store:

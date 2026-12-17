@@ -98,6 +98,8 @@ def read(message: str) -> Reading:
         return Reading("problem", size=size, trouble="did_not_fit", missing=() if size else ("size",))
     if _has(r"phata|fata|phati|torn|dirty|ganda|toota|फटा|गंदा", text):
         return Reading("problem", trouble="bad_item")
+    if re.search(r"(?:aaya|aayi|mila|mili) (?:hi )?nahi|nahi (?:aaya|aayi|mila|mili)|not (?:come|arrived)|(?:आया|आई|मिला|मिली) (?:ही )?नहीं|नहीं (?:आया|आई|मिला|मिली)", text):
+        return Reading("status")  # still waiting, which is not the same as dropping out
     if _has(r"mil gaya|mil gayi|mil gya|got it|received|aa gaya hai|मिल गया|मिल गई|मिल गयी", text):
         return Reading("received")
 

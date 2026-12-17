@@ -11,7 +11,7 @@ from . import agent, rules
 from .agent import Brain, Reply, Step
 from .book import Asked, Book, Event, Meeting, Member, Message
 from .run import Break, Run
-from .words import put
+from .words import buttons, put
 
 KEEP = 60  # chat lines, steps and rulings kept per neighbourhood
 
@@ -39,6 +39,7 @@ class Note:
 class Sent:
     to: str
     text: str
+    buttons: tuple[str, ...] = ()
 
 
 @dataclass
@@ -85,7 +86,7 @@ class Town:
                 continue
             text = put(self.book, message)
             self._write(message.to, Line("assistant", text, now, "message"))
-            sent.append(Sent(message.to, text))
+            sent.append(Sent(message.to, text, buttons(self.book, message)))
         return sent
 
     def _out_of_date(self, message: Message) -> bool:
