@@ -108,8 +108,10 @@ def brains() -> list[Brain]:
     if key := os.environ.get("GEMINI_API_KEY"):
         from strands.models.gemini import GeminiModel
 
-        name = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
-        found.append(Brain(name, lambda: GeminiModel(client_args={"api_key": key}, model_id=name)))
+        # The lite models answer in about a second, which a chat needs. Timeouts here are in milliseconds.
+        args = {"api_key": key, "http_options": {"timeout": 10_000}}
+        for name in os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite,gemini-3.1-flash-lite").split(","):
+            found.append(Brain(name, lambda name=name, args=args: GeminiModel(client_args=args, model_id=name)))
     if groq := os.environ.get("GROQ_API_KEY"):
         from strands.models.openai import OpenAIModel
 
