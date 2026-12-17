@@ -64,11 +64,20 @@ class Asked:
     reminded: bool = False
 
 
+@dataclass(frozen=True)
+class Meeting:
+    by: str
+    when: str
+    place: str
+    agreed: bool = False
+
+
 class Book:
     def __init__(self) -> None:
         self.members: dict[str, Member] = {}
         self.runs: dict[str, Run] = {}
         self.asked: dict[tuple[str, str], Asked] = {}
+        self.meetings: dict[tuple[str, str], Meeting] = {}  # (chain, receiver)
         self.open_breaks: dict[str, Break] = {}
         self.events: list[Event] = []
         self.rulings: list[rules.Ruling] = []
@@ -206,6 +215,29 @@ class Book:
             earlierHandoversDone=index == run.done,
         )
 
+    def meeting_for(self, person_id: str) -> tuple[Run, Link, Meeting | None]:
+        """The handover this person is in the middle of, and any plan to meet."""
+        run = self._need_run(person_id)
+        link = run.current
+        if link is None or person_id not in (link.giver, link.receiver) or not run.agreed(run.done):
+            raise RuleBroken("both people have to say yes before planning where to meet")
+        return run, link, self.meetings.get((run.id, link.receiver))
+
+    def suggest_meeting(self, person_id: str, when: str, place: str, now: datetime) -> list[Message]:
+        run, link, _ = self.meeting_for(person_id)
+        self.meetings[(run.id, link.receiver)] = Meeting(person_id, when, place)
+        self._log(now, run.id, "meeting_suggested", person_id)
+        other = link.receiver if person_id == link.giver else link.giver
+        return self._message(other, "meeting_suggested", link=link, by=person_id, when=when, place=place)
+
+    def agree_meeting(self, person_id: str, now: datetime) -> list[Message]:
+        run, link, meeting = self.meeting_for(person_id)
+        if meeting is None or meeting.agreed or meeting.by == person_id:
+            raise RuleBroken("the other person has not suggested a time and place")
+        self.meetings[(run.id, link.receiver)] = replace(meeting, agreed=True)
+        self._log(now, run.id, "meeting_agreed", person_id)
+        return self._message(meeting.by, "meeting_agreed", link=link, when=meeting.when, place=meeting.place)
+
     def received(self, person_id: str, now: datetime, said_by: str | None = None) -> list[Message]:
         """`said_by` is who sent the message: the person, or whoever reported them."""
         run = self._need_run(person_id)
@@ -223,6 +255,7 @@ class Book:
         run = confirm(run, index, person_id)
         self.runs[run.id] = run
         self.asked.pop((run.id, f"handover-{person_id}"), None)
+        self.meetings.pop((run.id, person_id), None)
         self._log(now, run.id, "handed_over", person_id, link.item.kind)
         member, giver = self.members[person_id], self.members[link.giver]
         self.members[person_id] = replace(
@@ -252,6 +285,8 @@ class Book:
         self.open_breaks[run.id] = broken
         for key in [k for k in self.asked if k[0] == run.id]:
             del self.asked[key]
+        for key in [k for k in self.meetings if k[0] == run.id]:
+            del self.meetings[key]
         self._log(now, run.id, "snapped", person_id, trouble)
         return broken
 
@@ -290,9 +325,16 @@ class Book:
             self.members[person_id] = replace(self.members[person_id], stopped=True)
             options = self.choices(run.id)
             out = self.carry_on(run.id, options[0] if options else None, now)
-        self.members[person_id] = replace(self.members[person_id], stopped=True)
+        self._forget(person_id)
         self._log(now, None, "left", person_id)
+        for other in [m for m in self.members.values() if m.contact == person_id and not m.stopped]:
+            out += self.stop(other.person.id, now)  # nobody is left to answer for them
         return out
+
+    def _forget(self, person_id: str) -> None:
+        """Keeps only an ID, so finished chains still add up and nobody writes to them again."""
+        blank = Person(person_id, "Someone", 0.0, 0.0)
+        self.members[person_id] = Member(blank, area="", contact=self.members[person_id].contact, stopped=True)
 
     # Time passing
 

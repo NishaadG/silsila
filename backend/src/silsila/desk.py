@@ -6,6 +6,7 @@ ID from the message, so nobody can act for somebody else by claiming to be them.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -89,7 +90,21 @@ class Desk:
         self.book.save(Member(person, area, language, contact=self.sender))
         return Outcome("outside_saved", {"kind": kind, "size": size, "area": area}, [])
 
+    def suggest_meeting(self, when: str, place: str) -> Outcome:
+        when, place = plain(when), plain(place)
+        messages = self.book.suggest_meeting(self._subject(), when, place, self.now)
+        return Outcome("meeting_suggested", {"when": when, "place": place}, messages)
+
+    def agree_meeting(self) -> Outcome:
+        _, _, meeting = self.book.meeting_for(self._subject())
+        messages = self.book.agree_meeting(self._subject(), self.now)
+        return Outcome("meeting_agreed", {"when": meeting.when, "place": meeting.place}, messages)
+
     def agree(self) -> Outcome:
+        subject = self._subject()
+        run = self.book.run_of(subject)
+        if not self.book._open_for(run, subject):
+            return self.agree_meeting()
         return Outcome("agreed", {}, self.book.yes(self._subject(), self.now))
 
     def received(self) -> Outcome:
@@ -154,6 +169,16 @@ class Desk:
             case "outside":
                 return Outcome("ask", {"missing": "place", "intent": "outside", "kind": r.kind}, [])
         return Outcome("not_understood", {}, [])
+
+
+def plain(words: str) -> str:
+    """Words one person sends to another: short, with no links and no phone numbers."""
+    words = re.sub(r"\s+", " ", words).strip()
+    if not words or len(words) > 60:
+        raise RuleBroken("keep the time and the place short")
+    if re.search(r"https?:|www\.|\w\.(?:com|in|org|net)\b|@|(?:\d[\s-]?){7,}", words.lower()):
+        raise RuleBroken("links, usernames and phone numbers are not passed on")
+    return words
 
 
 def mend_chain(book: Book, run_id: str, now: datetime, choose: Chooser = take_the_first) -> list[Message]:

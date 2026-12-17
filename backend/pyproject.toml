@@ -4,13 +4,23 @@ version = "0.1.0"
 description = "Finds and runs chains of warm clothes: one free jacket, several warmer people."
 requires-python = ">=3.12"
 dependencies = [
+    "boto3>=1.45.1",
     "cedarpy>=4.12.2",
+    "fastapi>=0.168.1",
+    "google-genai>=3.11.1",
+    "httpx>=0.29.0",
+    "openai>=3.72.0",
     "pydantic>=2.14.4",
     "strands-agents>=1.70.0",
 ]
 
 [dependency-groups]
-dev = ["pytest>=8", "hypothesis>=6"]
+dev = [
+    "pytest>=8",
+    "hypothesis>=6",
+    "uvicorn>=0.58.0",
+    "moto>=5.2.7",
+]
 
 [build-system]
 requires = ["hatchling"]

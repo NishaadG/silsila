@@ -1,0 +1,253 @@
+"""Every message Silsila sends, in Hindi, Hinglish and English.
+
+Messages to the other people in a chain always come from here, never from the model. The
+model speaks only to the person who just wrote, so it cannot pass anybody's details on.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime
+
+from .book import Book, Message
+from .domain import Link
+from .reader import AGE_WORDS
+
+LANGUAGES = ("hi", "hinglish", "en")
+
+KINDS = {
+    "hi": {"sweater": "स्वेटर", "jacket": "जैकेट", "shawl": "शॉल", "blanket": "कंबल"},
+    "hinglish": {"sweater": "sweater", "jacket": "jacket", "shawl": "shawl", "blanket": "kambal"},
+    "en": {"sweater": "sweater", "jacket": "jacket", "shawl": "shawl", "blanket": "blanket"},
+}
+
+# Hindi, Hinglish, English
+TEXTS: dict[str, tuple[str, str, str]] = {
+    # To the other people in a chain
+    "join_gets_and_gives": (
+        "{giver} {gets} दे सकते हैं, जो {subject_hi} ठीक आएगा। वो मिलने के बाद आपका {gives} {next} को जाएगा। पहले आपका आएगा, फिर आप देंगे। ठीक है?",
+        "{giver} ke paas {gets} hai jo {subject_hg} fit aayega. Woh milne ke baad aapka {gives} {next} ko jaayega. Pehle aapka aayega, phir aap doge. Theek hai?",
+        "{giver} has a {gets} that fits {subject_en}. Once it reaches you, your {gives} goes to {next}. Yours arrives first, then you give. Is that okay?",
+    ),
+    "join_gets": (
+        "{giver} {gets} दे सकते हैं, जो {subject_hi} ठीक आएगा। बदले में कुछ नहीं देना है। ठीक है?",
+        "{giver} ke paas {gets} hai jo {subject_hg} fit aayega. Badle mein kuch nahi dena. Theek hai?",
+        "{giver} has a {gets} that fits {subject_en}. There is nothing to give back. Is that okay?",
+    ),
+    "join_gives": (
+        "आपका {gives} {next} को ठीक आएगा। उसके बाद {after} और लोगों तक गर्म कपड़े पहुँचेंगे। दे सकते हैं?",
+        "Aapka {gives} {next} ko fit aayega. Uske baad {after} aur logon tak garam kapde pahunchenge. De sakte ho?",
+        "Your {gives} fits {next}. After that, {after} more people get something warm. Can you give it?",
+    ),
+    "join_gives_last": (
+        "आपका {gives} {next} को ठीक आएगा। दे सकते हैं?",
+        "Aapka {gives} {next} ko fit aayega. De sakte ho?",
+        "Your {gives} fits {next}. Can you give it?",
+    ),
+    "go_meet": (
+        "दोनों तैयार हैं। {next} {area} में हैं, लगभग {km} किमी दूर। मिलने का समय और जगह बताइए, मैं पूछ लूँगी।",
+        "Dono ready hain. {next} {area} mein hain, lagbhag {km} km door. Kab aur kahan milna hai batao, main pooch lungi.",
+        "You both said yes. {next} is in {area}, about {km} km away. Tell me a time and a place to meet and I will ask.",
+    ),
+    "someone_is_coming": (
+        "{giver} {gets} लेकर आएँगे। मिलने का समय तय होते ही बताऊँगी। मिल जाए तो \"मिल गया\" लिखिए।",
+        "{giver} {gets} lekar aayenge. Time fix hote hi bataungi. Mil jaaye toh \"mil gaya\" likhna.",
+        "{giver} is bringing the {gets}. I will tell you when the time is set. Once you have it, write \"got it\".",
+    ),
+    "meeting_suggested": (
+        "{by} {when}, {place} पर मिल सकते हैं। ठीक है?",
+        "{by} {when}, {place} par mil sakte hain. Theek hai?",
+        "{by} can meet {when} at {place}. Does that work?",
+    ),
+    "meeting_agreed": (
+        "तय हो गया: {when}, {place}।",
+        "Pakka: {when}, {place}.",
+        "It's set: {when}, {place}.",
+    ),
+    "did_it_arrive": (
+        "क्या आपको मिल गया? मिल गया हो तो \"मिल गया\" लिखिए।",
+        "Mil gaya kya? Mil gaya ho toh \"mil gaya\" likhna.",
+        "Did it reach you? If it did, write \"got it\".",
+    ),
+    "reminder": (
+        "बस याद दिला रही हूँ, आपके जवाब का इंतज़ार है। हाँ या ना?",
+        "Bas yaad dila rahi hoon, aapke jawab ka wait hai. Haan ya na?",
+        "A small reminder, we are waiting for your answer. Yes or no?",
+    ),
+    "thank_you": (
+        "{next} को मिल गया। शुक्रिया!",
+        "{next} ko mil gaya. Shukriya!",
+        "{next} has it now. Thank you!",
+    ),
+    "still_on_the_list": (
+        "कोई बीच में रुक गया, इसलिए इस बार नहीं हो पाया। आप सूची में हैं, मैं और ढूँढ रही हूँ।",
+        "Koi beech mein ruk gaya, isliye is baar nahi ho paaya. Aap list mein ho, main aur dhoondh rahi hoon.",
+        "Someone dropped out, so it did not reach you this time. You are still on the list and I am looking again.",
+    ),
+    # To the person who wrote
+    "offer_saved": (
+        "{kind} लिख लिया। जिसे ठीक आएगा, मिलते ही बताऊँगी।",
+        "{kind} note kar liya. Jisko fit aayega, milte hi bataungi.",
+        "I have noted the {kind}. I will tell you as soon as I find who it fits.",
+    ),
+    "offer_saved_after": (
+        "{kind} लिख लिया। पहले आपका आएगा, उसके बाद ही आप यह देंगे।",
+        "{kind} note kar liya. Pehle aapka aayega, uske baad hi aap yeh doge.",
+        "I have noted the {kind}. You only give it once yours has arrived.",
+    ),
+    "need_saved": (
+        "{kind} की ज़रूरत लिख ली। मिलते ही बताऊँगी।",
+        "{kind} ki zaroorat note kar li. Milte hi bataungi.",
+        "I have noted that you need a {kind}. I will tell you as soon as I find one.",
+    ),
+    "outside_saved": (
+        "{area} में एक व्यक्ति के लिए {kind} लिख लिया। उन्हें सबसे पहले रखूँगी। बात आपसे ही करूँगी।",
+        "{area} mein ek insaan ke liye {kind} note kar liya. Unko sabse pehle rakhungi. Baat aapse hi karungi.",
+        "I have noted a {kind} for someone in {area}. They go to the top of the list. I will message you, not them.",
+    ),
+    "agreed": (
+        "शुक्रिया! दूसरे से भी पूछकर बताती हूँ।",
+        "Shukriya! Doosre se bhi pooch kar batati hoon.",
+        "Thank you! I will check with the other person and tell you.",
+    ),
+    "received": (
+        "बहुत अच्छा! अब यह आपका है।",
+        "Bahut badhiya! Ab yeh aapka hai.",
+        "Lovely. It is yours now.",
+    ),
+    "received_now_give": (
+        "बहुत अच्छा! अब आपकी बारी है, आपका {gives} {next} को जाएगा।",
+        "Bahut badhiya! Ab aapki baari, aapka {gives} {next} ko jaayega.",
+        "Lovely. Now it is your turn: your {gives} goes to {next}.",
+    ),
+    "asked_meeting": (
+        "{when}, {place}। मैं पूछकर बताती हूँ।",
+        "{when}, {place}. Main pooch kar batati hoon.",
+        "{when}, {place}. I will ask and tell you.",
+    ),
+    "noted": (
+        "कोई बात नहीं। मैं दूसरा रास्ता ढूँढ रही हूँ।",
+        "Koi baat nahi. Main doosra raasta dhoondh rahi hoon.",
+        "That's all right. I am finding another way.",
+    ),
+    "left": (
+        "ठीक है, अब कोई संदेश नहीं आएगा। आपकी जानकारी हटा दी गई है।",
+        "Theek hai, ab koi message nahi aayega. Aapki details hata di hain.",
+        "All right, you will get no more messages. Your details have been removed.",
+    ),
+    "no_chain": (
+        "अभी कोई जोड़ नहीं मिला। मिलते ही बताऊँगी।",
+        "Abhi koi match nahi mila. Milte hi bataungi.",
+        "There is no match yet. I will tell you as soon as there is.",
+    ),
+    "in_chain": (
+        "{of} में से {done} लोगों तक पहुँच चुका है। आपसे पहले {before_you} और हैं।",
+        "{of} mein se {done} logon tak pahunch chuka hai. Aapse pehle {before_you} aur hain.",
+        "{done} of {of} handovers are done. {before_you} to go before yours.",
+    ),
+    "ask_size": ("कौन सा साइज़? बच्चा है तो उम्र बता दीजिए।", "Kaunsa size? Bachcha hai toh umar bata do.", "Which size? For a child, the age is enough."),
+    "ask_old_size": (
+        "और पुराना वाला किस साइज़ का है? आपका नया आने के बाद वह किसी और के काम आएगा।",
+        "Aur purana wala kis size ka hai? Naya aane ke baad woh kisi aur ke kaam aayega.",
+        "And what size is the old one? Once yours arrives, it can go to someone else.",
+    ),
+    "ask_kind": ("क्या चीज़ है: स्वेटर, जैकेट, शॉल या कंबल?", "Kya cheez hai: sweater, jacket, shawl ya kambal?", "What is it: a sweater, jacket, shawl or blanket?"),
+    "ask_place": (
+        "वे कहाँ हैं? लोकेशन भेज दीजिए। उनकी फ़ोटो मत लीजिए।",
+        "Woh kahan hain? Location bhej do. Unki photo mat lena.",
+        "Where are they? Please send the location. Please don't take their photo.",
+    ),
+    "ask_location": (
+        "पहले अपनी लोकेशन भेज दीजिए, ताकि पास के लोग ढूँढ सकूँ।",
+        "Pehle apni location bhej do, taaki paas ke log dhoondh sakun.",
+        "Please send your location first, so I can look nearby.",
+    ),
+    "not_understood": (
+        "माफ़ कीजिए, समझ नहीं आया। आपके पास कुछ देने को है, या कुछ चाहिए?",
+        "Sorry, samajh nahi aaya. Aapke paas kuch dene ko hai, ya kuch chahiye?",
+        "Sorry, I did not follow. Do you have something to give, or do you need something?",
+    ),
+    "nothing_open": (
+        "अभी आपके लिए कोई सवाल बाकी नहीं है। कुछ देना है या चाहिए तो लिखिए।",
+        "Abhi aapke liye kuch pending nahi hai. Kuch dena hai ya chahiye toh likho.",
+        "Nothing is waiting on you right now. If you have something to give or need something, just write.",
+    ),
+    "wait_your_turn": (
+        "अभी नहीं। पहले आपसे पहले वाला पूरा होगा, फिर आपकी बारी।",
+        "Abhi nahi. Pehle aapse pehle wala poora hoga, phir aapki baari.",
+        "Not yet. The handover before yours has to finish first.",
+    ),
+}
+
+HINGLISH = (
+    r"hai|hain|ka|ki|ke|ko|mera|meri|mujhe|chahiye|chaiye|haan|nahi|nahin|aur|kya|mil|gaya|gayi|dena|beta|beti|"
+    r"bacha|bachcha|theek|thik|kal|aaj|ho|purana|purani|chhota|chota|ek|do|bahut|thand|kambal|raha|rahi|" + AGE_WORDS
+)
+
+
+def language_of(text: str, before: str = "hinglish") -> str:
+    """The language somebody just wrote in. Short replies like "ok" keep the one before."""
+    if re.search(r"[\u0900-\u097f]", text):
+        return "hi"
+    words = re.findall(r"[a-z']+", text.lower())
+    hinglish = {"year", "years", "yrs", "yr", "yo"}
+    if any(re.fullmatch(HINGLISH, w) and w not in hinglish for w in words):
+        return "hinglish"
+    return "en" if len(words) >= 3 else before
+
+
+def say(key: str, language: str, **data) -> str:
+    text = TEXTS[key][LANGUAGES.index(language if language in LANGUAGES else "hinglish")].format(**data)
+    return text[0].upper() + text[1:]
+
+
+def kind_word(kind: str, language: str) -> str:
+    return KINDS.get(language, KINDS["hinglish"])[str(kind)]
+
+
+def _name(book: Book, pid: str, language: str) -> str:
+    if book.members[pid].contact:
+        return ("बाहर सो रहे एक व्यक्ति", "bahar so rahe ek insaan", "someone outside")[LANGUAGES.index(language)]
+    return book.members[pid].person.name
+
+
+def put(book: Book, message: Message) -> str:
+    """The words for a message the book wants sent."""
+    d = message.data
+    lang = d["language"] if d["language"] in LANGUAGES else "hinglish"
+    link: Link | None = d.get("link")
+    words = {}
+    if link:
+        words = {
+            "giver": _name(book, link.giver, lang),
+            "next": _name(book, link.receiver, lang),
+            "gets": kind_word(link.item.kind, lang),
+            "km": f"{max(link.km, 0.1):.1f}",
+        }
+    if message.kind != "join_chain":
+        by = {"by": _name(book, d["by"], lang)} if "by" in d else {}
+        extra = {k: d[k] for k in ("area", "when", "place") if k in d}
+        return say(message.kind, lang, **words, **by, **extra)
+
+    gets, gives = d["gets"], d["gives"]
+    run = book.runs[d["run"]]
+    for_other = d["about"] != message.to
+    words = {
+        "subject_hi": "उन्हें" if for_other else "आपको",
+        "subject_hg": "unko" if for_other else "aapko",
+        "subject_en": "them" if for_other else "you",
+    }
+    if gets:
+        words |= {"giver": _name(book, gets.giver, lang), "gets": kind_word(gets.item.kind, lang)}
+    if gives:
+        after = len(run.links) - run.links.index(gives) - 1
+        words |= {"next": _name(book, gives.receiver, lang), "gives": kind_word(gives.item.kind, lang), "after": after}
+    if gets and gives:
+        return say("join_gets_and_gives", lang, **words)
+    if gets:
+        return say("join_gets", lang, **words)
+    return say("join_gives" if words["after"] else "join_gives_last", lang, **words)
+
+
+def time_words(at: datetime) -> str:
+    return at.strftime("%I:%M %p").lstrip("0")
