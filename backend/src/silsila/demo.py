@@ -6,14 +6,16 @@ else. Nothing here is special-cased in the engine.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from math import cos, radians
 
-from .agent import Brain, Mender, Reply, Step, brains, say_outcome
-from .book import Member
+from .agent import Reply, say_outcome
+from .book import Member, Past
 from .desk import Desk
 from .domain import Item, Kind, Need, Person, Priority
+from .mender import Mender
+from .models import Brain, Step, thinkers
 from .run import RuleBroken
 from .town import Line, Town
 
@@ -28,13 +30,15 @@ CAST = [
     ("riya", "Riya", -0.7, -0.2, None, None, None, Priority.STANDARD, 0),
     ("kabir", "Kabir", 0.0, 1.5, "10", "8", Kind.SWEATER, Priority.VULNERABLE, 1),
     ("meena", "Meena", 1.0, 0.3, "8", "6", Kind.SWEATER, Priority.VULNERABLE, 0),
-    ("zoya", "Zoya", 3.3, -0.7, "10", "8", Kind.JACKET, Priority.VULNERABLE, 0),
+    ("zoya", "Zoya", 3.3, -0.7, "10", "8", Kind.JACKET, Priority.VULNERABLE, 2),
     ("yusuf", "Yusuf", 2.0, -0.9, "8", "6", Kind.SWEATER, Priority.VULNERABLE, 3),
     ("sana", "Sana", -0.1, -0.8, "8", None, None, Priority.VULNERABLE, 0),
     ("dev", "Dev", -1.6, -1.0, "6", None, None, Priority.VULNERABLE, 0),
     ("asha", "Asha", 0.2, 1.7, None, None, None, Priority.STANDARD, 5),
 ]
 OUTSIDE = ("child", "A child", 0.2, 1.6, "6")
+# How earlier trouble turned out, as invented as the people: days ago, what was done, people it added, the end
+BEFORE = [(9, "repair", 2, "finished"), (7, "repair", 4, "broke"), (6, "wait", 2, "answered"), (4, "repair", 3, "finished"), (2, "repair", 1, "finished")]
 
 
 @dataclass(frozen=True)
@@ -111,6 +115,9 @@ def new_town(name: str, city: str = "delhi") -> Town:
     pid, name_, east, north, size = OUTSIDE
     child = Person(pid, name_, *at(east, north), need=Need(WARM, size), priority=Priority.OUTSIDE)
     town.book.save(Member(child, areas[pid], "hinglish", contact="asha"))
+    town.book.members["yusuf"] = replace(town.book.members["yusuf"], dropped=2)
+    town.book.lowest = 12.0
+    town.book.past = [Past(START - timedelta(days=d), f"old-{d}", what, "", more, ended) for d, what, more, ended in BEFORE]
     return town
 
 
@@ -202,7 +209,7 @@ def drop(town: Town, who: str, models: list[Brain] | None = None) -> None:
     if who not in can_drop(town):
         raise RuleBroken("they are not waiting for anything right now")
     town.now += timedelta(minutes=2)
-    mender = Mender(town.book, brains() if models is None else models)
+    mender = Mender(town.book, thinkers() if models is None else models, town.now)
     desk = Desk(town.book, who, town.now, mender.choose)
     outcome = desk.decline()
     _as(town, desk, "Sorry, ab nahi ho payega", outcome, mender.steps, "silsila")
@@ -214,5 +221,5 @@ def wait(town: Town, minutes: int, models: list[Brain] | None = None) -> None:
 
 
 def make_it_cold(town: Town) -> None:
-    town.book.cold_night = True
+    town.book.cold_night, town.book.lowest = True, 4.0
 

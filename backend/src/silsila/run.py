@@ -10,8 +10,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
-from .domain import Chain, Item, Link, Person
-from .finder import MAX_PEOPLE, Finder, Score, score_chain
+from .domain import Chain, Item, Link, Person, distance_km
+from .finder import MAX_KM, MAX_PEOPLE, Finder, Score, score_chain
 
 
 class Trouble(StrEnum):
@@ -140,20 +140,21 @@ def repairs(
     busy: Iterable[str] = (),
     limit: int = 3,
     max_people: int = MAX_PEOPLE,
+    longest: int | None = None,
 ) -> list[Repair]:
     """The best few ways to carry on, best first. Empty means the chain ends here.
 
     `people` must be up to date, including any size that was just corrected.
-    `busy` is everyone already in another live chain.
+    `busy` is everyone already in another live chain. `longest` caps how many more people it reaches.
     """
     if broken.item is None:
         return []
     finder = Finder(people, max_people=max_people)
     holder = finder.people.get(broken.holder)
-    room = finder.max_links - broken.at
+    room = min(finder.max_links - broken.at, longest or MAX_PEOPLE)
     if holder is None or room < 1:
         return []
-    blocked = frozenset(busy) | broken.unavailable | (set(broken.run.people) - {holder.id})
+    blocked = _unavailable(broken, busy)
     found = []
     for receiver, km in finder.options(holder, broken.item):
         if receiver.id in blocked:
@@ -169,6 +170,28 @@ def repairs(
     # Same order as choosing a chain, then prefer keeping promises already made.
     found.sort(key=lambda r: (*(-x for x in r.score[:3]), -len(r.kept), -r.score[3], r.links[0].receiver))
     return found[:limit]
+
+
+def _unavailable(broken: Break, busy: Iterable[str]) -> frozenset[str]:
+    return (frozenset(busy) | broken.unavailable | set(broken.run.people)) - {broken.holder}
+
+
+def holds_up(broken: Break, repair: Repair, people: Iterable[Person], busy: Iterable[str] = ()) -> bool:
+    """Checks a repair link by link, without trusting the search or whoever chose it."""
+    by_id = {p.id: p for p in people}
+    out = _unavailable(broken, busy) | {broken.holder}
+    giver, item = broken.holder, broken.item
+    if not repair.links or broken.at + len(repair.links) > MAX_PEOPLE - 1:
+        return False
+    for link in repair.links:
+        receiver = by_id.get(link.receiver)
+        if receiver is None or receiver.id in out or (link.giver, link.item) != (giver, item) or item is None:
+            return False
+        if receiver.need is None or not receiver.need.fits(item) or distance_km(by_id[giver], receiver) > MAX_KM:
+            return False
+        out |= {receiver.id}
+        giver, item = receiver.id, receiver.passes_on
+    return True
 
 
 def mend(broken: Break, repair: Repair | None) -> Run:

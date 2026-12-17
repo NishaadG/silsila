@@ -6,7 +6,7 @@ from factory import person, story
 from scripted import brain
 from test_book import NOW, book, started
 
-from silsila.agent import answer, pass_time
+from silsila.agent import answer
 from silsila.book import NORMAL
 from silsila.domain import SIZES
 from silsila.more_words import MEANS, MORE
@@ -86,31 +86,6 @@ def test_a_child_outside_is_confirmed_by_whoever_reported_them():
     answer(b, "asha", "haan ji, main wahan milungi", NOW, models=[model])
     assert "Open question" in spy.seen[0]["system"]
     assert (3, "guddi") in b.runs["chain-1"].said_yes
-
-
-def test_the_mender_compares_and_chooses():
-    b, _ = started([*story(), ZOYA, YUSUF])
-    listener, _ = brain(
-        [("decline", {})],
-        # The mender runs inside the tool call, so its turns come next.
-        [("look_closer", {"option": 2})],
-        [("choose_repair", {"option": 2, "reason": "Both reach the child outside, and this one is steadier."})],
-        "ok",
-        "Koi baat nahi",
-    )
-    reply = answer(b, "kabir", "nahi ho payega", NOW, models=[listener])
-    assert "yusuf" in b.runs["chain-1"].people
-    assert b.events[-1].kind == "why" and "steadier" in b.events[-1].note
-    assert [s.tool for s in reply.steps] == ["decline", "look_closer", "choose_repair"]
-
-
-def test_a_mender_that_picks_nonsense_is_replaced_by_the_best_option():
-    b, _ = started([*story(), ZOYA, YUSUF])
-    for pid in ("aarav", "riya", "meena", "guddi"):
-        b.yes(pid, NOW)
-    model, _ = brain([("choose_repair", {"option": 9, "reason": "?"})], "done")
-    _, steps = pass_time(b, NOW + NORMAL.give_up, [model])
-    assert "zoya" in b.runs["chain-1"].people and steps[-1].tool == "choose_repair"
 
 
 def test_meeting_is_agreed_between_two_people():

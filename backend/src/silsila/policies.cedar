@@ -15,6 +15,10 @@ when { context.receiverNeedsIt && !context.receiverBusy };
 permit (principal == Agent::"silsila", action == Action::"ShareLocation", resource)
 when { context.bothSaidYes && context.toTheGiver && context.earlierHandoversDone };
 
+@id("wait-once-but-not-while-someone-is-outside-in-dangerous-cold")
+permit (principal == Agent::"silsila", action == Action::"WaitLonger", resource)
+when { !context.askedTwice && !(context.coldNight && context.outsideWaiting) };
+
 @id("only-the-receiver-closes-a-handover")
 permit (principal is Person, action == Action::"CompleteHandover", resource)
 when { context.isReceiver && context.bothSaidYes && context.earlierHandoversDone };

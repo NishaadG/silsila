@@ -51,7 +51,7 @@ def test_saying_no_repairs_the_chain_at_once():
     assert b.runs["chain-1"].people == ("aarav", "riya", "zoya", "meena", "guddi")
 
 
-@pytest.mark.parametrize("choose", [lambda options: (None, "?"), lambda options: 1 / 0])
+@pytest.mark.parametrize("choose", [lambda _, options: (None, "?"), lambda _, options: 1 / 0])
 def test_a_confused_model_cannot_block_a_repair(choose):
     b, _ = started([*story(), person("zoya", needs="10", gives="8", at=(0.005, 0))])
     b.trouble("kabir", Trouble.DECLINED, NOW)

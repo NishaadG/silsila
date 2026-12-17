@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from . import demo
 from .demo import YOU
 from .domain import Link, Priority
@@ -12,6 +14,7 @@ RULES = {
     "CompleteHandover": "Mark a handover as done",
     "ProposeHandover": "Suggest a handover",
     "SendMessage": "Send a message",
+    "WaitLonger": "Let the others wait longer",
 }
 EVENTS = {
     "started": "A chain of {n} people was found",
@@ -22,6 +25,7 @@ EVENTS = {
     "snapped": "The chain broke at {who}",
     "repaired": "A new way through {who}",
     "why": "{note}",
+    "waited": "{who} was asked once more",
     "shortened": "The chain ends with {who}",
     "ended_early": "The chain ends with {who}",
     "finished": "The chain is complete",
@@ -31,6 +35,11 @@ EVENTS = {
 
 def _name(town: Town, pid: str | None) -> str:
     return town.book.members[pid].person.name if pid in town.book.members else "Someone"
+
+
+def _named(town: Town, text: str) -> str:
+    """Notes keep IDs, so a name is gone from them as soon as its owner leaves."""
+    return re.sub(r"<([\w-]+)>", lambda m: _name(town, m[1]), text)
 
 
 def link_state(town: Town, run, index: int) -> str:
@@ -139,7 +148,7 @@ def demo_view(town: Town) -> dict:
             pid: [{"who": x.who, "text": x.text, "at": x.at.isoformat(), "by": x.by} for x in lines]
             for pid, lines in town.chats.items()
         },
-        "steps": [{"at": n.at.isoformat(), "tool": n.tool, "result": n.result, "ok": n.ok, "by": n.by} for n in town.notes[-30:]],
+        "steps": [{"at": n.at.isoformat(), "tool": n.tool, "result": _named(town, n.result), "ok": n.ok, "by": n.by} for n in town.notes[-30:]],
         "events": events,
         "rulings": [
             {

@@ -1,9 +1,7 @@
-"""The agent: understands a message, uses the sender's tools, and chooses how to repair a chain.
+"""The listener: understands a message and acts with the sender's own tools.
 
-Two small agents share the work.
-  The listener talks to one person. Its tools are that person's desk, so it can only act
-  for them. It never sees another person's address or ID.
-  The mender looks at the valid repairs for a broken chain and picks one, with a reason.
+Its tools are that person's desk, so it can only act for them, and it never sees another
+person's address or ID. When what they say breaks a chain, the mender in mender.py takes over.
 
 Models are tried in order. A model that fails before doing anything is replaced by the next
 one. A model that fails after acting is not retried, because that would act twice: the
@@ -14,24 +12,23 @@ reader takes over.
 from __future__ import annotations
 
 import logging
-import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from textwrap import shorten
 
 from strands import Agent, tool
-from strands.models import Model
 from strands.tools.executors import SequentialToolExecutor
 from strands.types.agent import Limits
 
 from .book import Book, Message
-from .desk import Desk, Outcome, mend_chain
-from .domain import SIZES, Priority
+from .desk import Desk, Outcome
+from .domain import SIZES
+from .mender import Mender
+from .models import Brain, Step, brains, thinkers
 from .reader import find_meeting, read
 from .rules import NotAllowed
-from .run import Repair, RuleBroken, Trouble
+from .run import RuleBroken
 from .more_words import MORE
 from .words import BUTTONS, kind_word, language_of, meaning, say
 
@@ -66,23 +63,7 @@ whether to ask for the old size.
 Reply in {language}. One or two short, warm, plain sentences. No emoji, no markdown. \
 Where the language marks it, speak of yourself as a woman."""
 
-MENDER = """A chain of warm clothes has broken because someone dropped out. Every option below is \
-possible and safe. Look at the ones worth comparing, then choose one.
-Think about who reaches the end, especially somebody outside in the cold; how many people get \
-something; promises already made to people who are waiting; and whether a longer chain is worth \
-the risk of breaking again tonight.
-Give the reason in one plain sentence for the people in the chain. Use no names in it."""
-
 LANGUAGE_NAMES = {"hi": "Hindi, in Devanagari", "hinglish": "Hinglish: Hindi in English letters", "en": "English", "mr": "Marathi", "pa": "Punjabi, in Gurmukhi", "bn": "Bengali", "gu": "Gujarati"}
-
-
-@dataclass(frozen=True)
-class Step:
-    """One thing the agent did, shown on the live screen."""
-
-    tool: str
-    result: str
-    ok: bool = True
 
 
 @dataclass
@@ -92,37 +73,6 @@ class Reply:
     by: str  # the model that answered, or "keywords"
     language: str
     steps: list[Step] = field(default_factory=list)
-
-
-@dataclass(frozen=True)
-class Brain:
-    name: str
-    make: Callable[[], Model]
-
-
-def brains() -> list[Brain]:
-    """The models that have been set up, in the order to try them."""
-    found = []
-    if model := os.environ.get("BEDROCK_MODEL"):
-        from strands.models import BedrockModel
-
-        found.append(Brain(model, lambda: BedrockModel(model_id=model, max_tokens=500)))
-    if key := os.environ.get("GEMINI_API_KEY"):
-        from strands.models.gemini import GeminiModel
-
-        # The lite models answer in about a second, which a chat needs. Timeouts here are in milliseconds.
-        args = {"api_key": key, "http_options": {"timeout": 10_000}}
-        for name in os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite,gemini-3.1-flash-lite").split(","):
-            found.append(Brain(name, lambda name=name, args=args: GeminiModel(client_args=args, model_id=name)))
-    if groq := os.environ.get("GROQ_API_KEY"):
-        from strands.models.openai import OpenAIModel
-
-        # Each model has its own free limit, so the next one takes over when one runs out.
-        names = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b,qwen/qwen3.8-27b,openai/gpt-oss-20b")
-        args = {"api_key": groq, "base_url": "https://api.groq.com/openai/v1", "max_retries": 0, "timeout": 8}
-        for each in names.split(","):
-            found.append(Brain(each, lambda each=each: OpenAIModel(client_args=args, model_id=each)))
-    return found
 
 
 class Listener:
@@ -359,10 +309,10 @@ def answer(
     models: list[Brain] | None = None,
 ) -> Reply:
     """Handles one message. `history` is (who, text) with who as "user" or "assistant"."""
-    models = brains() if models is None else models
+    given, models = models, brains() if models is None else models
     member = book.members.get(sender)
     language = member.language if member and member.chose_language else language_of(text, member.language if member else "hinglish")
-    mender = Mender(book, models)
+    mender = Mender(book, thinkers() if given is None else given, now)
     desk = Desk(book, sender, now, mender.choose)
     if member is None or member.stopped:
         return Reply(say("ask_location", language), [], "keywords", language)
@@ -430,94 +380,3 @@ def _turns(history) -> list[tuple[str, str]]:
     while merged and merged[-1][0] != "assistant":
         merged.pop()
     return merged
-
-
-class Mender:
-    """Chooses between repairs that are all already known to be valid."""
-
-    def __init__(self, book: Book, models: list[Brain]):
-        self.book, self.models = book, models
-        self.steps: list[Step] = []
-
-    def describe(self, repair: Repair) -> str:
-        people = [self.book.members[link.receiver].person for link in repair.links]
-        outside = sum(p.priority == Priority.OUTSIDE for p in people)
-        young = sum(p.priority == Priority.VULNERABLE for p in people)
-        reliable = sum(p.completed > 0 for p in people)
-        return (
-            f"{len(people)} more people warm; {outside} of them outside; {young} children or older people; "
-            f"keeps {len(repair.kept)} promises already made; {sum(x.km for x in repair.links):.1f} km in all; "
-            f"{reliable} have done this before"
-        )
-
-    def choose(self, options: list[Repair]) -> tuple[Repair, str]:
-        if len(options) > 1:
-            for brain in self.models:
-                picked = self._ask(brain, options)
-                if picked:
-                    return picked
-        self.steps.append(Step("choose_repair", "Took the highest-scoring repair"))
-        return options[0], "It reaches the most people, coldest first."
-
-    def _ask(self, brain: Brain, options: list[Repair]) -> tuple[Repair, str] | None:
-        picked: list[tuple[Repair, str]] = []
-
-        @tool
-        def look_closer(option: int) -> str:
-            """See each handover in an option.
-
-            Args:
-                option: The option number.
-            """
-            if not 1 <= option <= len(options):
-                return f"Options are 1 to {len(options)}."
-            self.steps.append(Step("look_closer", f"option {option}"))
-            lines = []
-            for link in options[option - 1].links:
-                person = self.book.members[link.receiver].person
-                lines.append(
-                    f"{link.item.kind} {link.item.size or ''} goes {link.km:.1f} km to "
-                    f"{person.priority.name.lower()} person, {person.completed} handovers done before"
-                )
-            return "\n".join(lines)
-
-        @tool
-        def choose_repair(option: int, reason: str) -> str:
-            """Decide. This can be used once.
-
-            Args:
-                option: The option number.
-                reason: One plain sentence of at most 15 words, with no names.
-            """
-            if picked:
-                return "Already decided."
-            if not 1 <= option <= len(options):
-                return f"Options are 1 to {len(options)}."
-            picked.append((options[option - 1], shorten(reason, 160, placeholder="…")))
-            self.steps.append(Step("choose_repair", f"option {option}: {picked[0][1]}"))
-            return "Decided."
-
-        night = "It is a dangerously cold night." if self.book.cold_night else "It is an ordinary winter night."
-        listed = "\n".join(f"{n}. {self.describe(o)}" for n, o in enumerate(options, 1))
-        try:
-            Agent(
-                model=brain.make(), tools=[look_closer, choose_repair], system_prompt=MENDER,
-                callback_handler=None, retry_strategy=None, tool_executor=SequentialToolExecutor(),
-            )(f"{night}\n{listed}", limits=Limits(turns=TURNS))  # fmt: skip
-        except Exception as problem:
-            log.warning("%s failed while mending: %s", brain.name, type(problem).__name__)
-        return picked[0] if picked else None
-
-
-def pass_time(book: Book, now: datetime, models: list[Brain] | None = None) -> tuple[list[Message], list[Step]]:
-    """Reminders, then repairs around anyone who has not answered in time."""
-    mender = Mender(book, brains() if models is None else models)
-    messages, silent = book.tick(now)
-    for person_id in silent:
-        run = book.run_of(person_id)
-        if run is None or run.id in book.open_breaks or not book._open_for(run, person_id):
-            continue
-        trouble = Trouble.NO_REPLY if person_id in run.waiting else Trouble.KEPT_IT
-        book.trouble(person_id, trouble, now)
-        messages += mend_chain(book, run.id, now, mender.choose)
-    return messages, mender.steps

@@ -187,7 +187,7 @@ def evening(event: dict, _context) -> dict:
     lowest = weather.lowest_tonight(event["lat"], event["lon"], now())
 
     def change(town: Town) -> list[Sent]:
-        town.book.cold_night = lowest <= weather.COLD
+        town.book.cold_night, town.book.lowest = lowest <= weather.COLD, lowest
         return town.look_for_chains(now())
 
     town = store.change(event["town"], change)

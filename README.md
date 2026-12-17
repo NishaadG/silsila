@@ -12,9 +12,28 @@ Silsila finds these chains anywhere in India, runs the handovers over chat, and 
 
 1. **Listener.** A [Strands](https://strandsagents.com) agent reads one person's message and acts with tools that only work for that person. It never sees anybody else's details.
 2. **Finder.** Plain code picks the chains. People outside are matched first, then each chain is searched exactly with branch and bound.
-3. **Mender.** When a chain breaks, code lists the best repairs that are still possible. A second agent compares them, picks one and says why. If it picks something invalid, the best-scoring repair is used.
+3. **Mender.** When a chain breaks or somebody goes quiet, a second agent works out what to do. Nobody hands it a list. See below.
 4. **Rules.** [Cedar](https://www.cedarpolicy.com) checks every action that matters. Nobody's location is shared before both people say yes, and only the person receiving an item can say it arrived.
 5. **Checks on the model.** If it says something was saved but did not save it, code saves it. If every model is down, a keyword reader handles Hindi, Hinglish and English, and the reply buttons work in every language.
+
+## When a chain breaks
+
+The mender starts with the facts and chooses its own next steps, in any order:
+
+| Tool | What it is for |
+| --- | --- |
+| `find_ways` | Search for ways to carry on, as often as it likes: any length, shorter, or without somebody who makes it shaky |
+| `check_person` | Handovers done, times they pulled out after saying yes, times they never answered |
+| `past_repairs` | How earlier decisions in this neighbourhood ended |
+| `check_tonight` | The forecast and how late it is |
+| `ask_again` | Give somebody who went quiet one more chance. This decides |
+| `choose_repair` | Take one of the ways it found, and say why. This decides |
+
+Code works out how likely each way is to hold, so the agent does no sums. It weighs that against what the numbers leave out. Those odds start from a guess, three in four for somebody new, and have not been fitted to real chains.
+
+**It learns.** Every decision is kept with how it ended, and so is what each person did. Saying no when first asked never counts against anybody, and a poor record never costs anybody their place on the list.
+
+**It is not trusted.** A repair is checked link by link before it happens. It cannot give up a way that reaches somebody outside for one that does not. Cedar decides whether the others may be kept waiting. People are numbers to it, with no names or places. If it fails or takes too long, the way with the best estimate is used.
 
 ## On AWS
 
@@ -50,6 +69,16 @@ Chains do **not** reach more people outside than one-to-one giving. They reach a
 
 On 60 short messages in Hindi, Hinglish and English, written and labelled by the author, Gemini 3.5 Flash-Lite did the right thing for 56 (three of the 60 timed out and went to the keyword reader). The keyword reader alone gets 48. It is a small set, so treat it as a check and not a benchmark.
 
+For repairs, the author wrote 24 situations with sensible answers before any model saw them. Twelve were never used to improve the agent.
+
+| Who decides | First 12 | Kept aside 12 |
+| --- | --- | --- |
+| The agent (gpt-oss-20b) | 11 | 12 |
+| Always the best estimate, no model | 9 | 11 |
+| Always the way that reaches the most people | 6 | 5 |
+
+Most of the gain comes from the odds that code works out. The agent adds the cases the numbers miss, mostly knowing when to wait and when long repairs keep breaking. In 5 of the 24 the model ran out of time or free quota and the estimate was used. The first version of the agent did the odds itself and scored 5 of the first 12, worse than both. One run, small set.
+
 ## Run it
 
 ```
@@ -57,6 +86,7 @@ cd backend && uv sync
 uv run pytest
 uv run python -m silsila.simulate          # writes results/simulation.json
 uv run python evals/run.py                 # how well messages are understood
+uv run python evals/repairs.py             # how sensible the repairs are
 uv run uvicorn silsila.app:app --port 8010
 
 cd web && npm install && npm run dev       # in a second terminal

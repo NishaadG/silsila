@@ -1,4 +1,7 @@
 import results from '../../../backend/results/simulation.json'
+import agent from '../../../backend/results/repairs-openai-gpt-oss-20b.json'
+import estimate from '../../../backend/results/repairs-best-estimate.json'
+import longest from '../../../backend/results/repairs-highest-score.json'
 import { Results } from '../Chart'
 
 const worst = results.rows.at(-1)!
@@ -26,6 +29,37 @@ export function Proof() {
             Without repairs, chains lose that too. At {drop} they reach only {worst.chains_without_repair.outside} people outside.
           </li>
         </ul>
+
+        <h2>Does the agent decide well?</h2>
+        <p>
+          We wrote {agent.of_each * 2} situations where a chain is in trouble, and the answers that would be sensible, before any
+          model saw them. Half were kept aside and never used to improve the agent.
+        </p>
+        <div className="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Who decides</th>
+                <th>First {agent.of_each}</th>
+                <th>Kept aside {agent.of_each}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {([['The agent', agent], ['Always the best estimate', estimate], ['Always the longest chain', longest]] as const).map(([who, r]) => (
+                <tr key={who}>
+                  <td>{who}</td>
+                  <td>{r.right_first}</td>
+                  <td>{r.right_fresh}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="after">
+          Most of the gain comes from the odds that code works out. The agent adds the cases numbers miss, like waiting for
+          somebody who usually comes through. It ran out of time or free quota in {agent.of_each * 2 - agent.decided_itself} of them, and the
+          best estimate was used instead. This is one run on a small set we wrote ourselves.
+        </p>
 
         <h2>What the tests check</h2>
         <ul className="notes">

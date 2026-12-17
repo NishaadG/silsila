@@ -63,9 +63,9 @@ def test_only_people_still_waiting_can_drop_out():
 
 def test_a_model_chooses_the_repair_in_the_demo():
     town = joined()
-    mender, _ = brain([("choose_repair", {"option": 1, "reason": "It still reaches the child outside."})], "done")
+    mender, _ = brain([("find_ways", {})], [("choose_repair", {"way": 1, "reason": "It still reaches the child outside."})], "done")
     demo.drop(town, "kabir", [mender])
-    assert town.notes[-1].tool == "choose_repair" and "still reaches" in town.notes[-1].result
+    assert town.notes[-1].tool == "choose_repair" and "still reaches" in town.book.events[-1].note
 
 
 @pytest.mark.parametrize("seed", range(40))

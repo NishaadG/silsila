@@ -17,6 +17,7 @@ from silsila.agent import answer, brains
 from silsila.town import Town
 
 HERE = Path(__file__).parent
+MENDING = {"find_ways", "check_person", "past_repairs", "check_tonight", "ask_again", "choose_repair"}
 NOW = datetime(2026, 12, 19, 20, 0)
 SAME = {  # what the keyword reader calls the same actions
     "save_outgrown": "save_need", "offer_saved": "save_offer", "need_saved": "save_need", "agreed": "agree", "noted": "decline",
@@ -44,7 +45,7 @@ def scene(state: str) -> Town:
 
 def did(reply, text: str, town: Town) -> str:
     for step in reply.steps:
-        if step.ok and step.tool not in ("choose_repair", "look_closer", "my_chain"):
+        if step.ok and step.tool not in MENDING | {"my_chain"}:
             name = SAME.get(step.tool, step.tool)
             if name == "decline" and any(e.note in ("did_not_fit", "bad_item") for e in town.book.events):
                 return "report_problem"

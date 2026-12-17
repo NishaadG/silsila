@@ -14,12 +14,12 @@ from datetime import datetime
 from .book import Book, Member, Message
 from .domain import SIZED, SIZES, Item, Kind, Need, Person, Priority
 from .reader import Reading, find_meeting, read, size_for_age, with_item
-from .run import Repair, RuleBroken, Trouble
+from .run import Break, Repair, RuleBroken, Trouble
 
-Chooser = Callable[[list[Repair]], tuple[Repair, str]]
+Chooser = Callable[[Break, list[Repair]], tuple[Repair, str]]
 
 
-def take_the_first(options: list[Repair]) -> tuple[Repair, str]:
+def take_the_first(_broken: Break, options: list[Repair]) -> tuple[Repair, str]:
     return options[0], "It reaches the most people, coldest first."
 
 
@@ -222,16 +222,17 @@ def plain(words: str) -> str:
 
 
 def mend_chain(book: Book, run_id: str, now: datetime, choose: Chooser = take_the_first) -> list[Message]:
-    """Offers the valid repairs to whoever is choosing, and checks the answer is one of them."""
-    options = book.choices(run_id)
+    """Lets whoever is choosing look for a repair, and checks the one they come back with."""
+    broken, options = book.open_breaks[run_id], book.choices(run_id)
     if not options:
         return book.carry_on(run_id, None, now)
     try:
-        repair, why = choose(options)
-        if repair not in options:
-            raise ValueError("not one of the options")
+        repair, why = choose(broken, options)
+        if repair is None:
+            raise ValueError("nothing was chosen")
+        messages = book.carry_on(run_id, repair, now)
     except Exception:  # a confused or unavailable model must never block a repair
-        repair, why = take_the_first(options)
-    messages = book.carry_on(run_id, repair, now)
+        repair, why = take_the_first(broken, options)
+        messages = book.carry_on(run_id, repair, now)
     book._log(now, run_id, "why", repair.links[0].receiver, why)
     return messages

@@ -80,6 +80,11 @@ TEXTS: dict[str, tuple[str, str, str]] = {
         "Bas yaad dila rahi hoon, aapke jawab ka wait hai. Haan ya na?",
         "A small reminder, we are waiting for your answer. Yes or no?",
     ),
+    "still_there": (
+        "आपसे एक बार और पूछ रही हूँ, क्योंकि आपके बाद और लोग इंतज़ार कर रहे हैं। क्या आप अब भी शामिल हैं? न हो पाए तो भी बता दीजिए, कोई बात नहीं।",
+        "Ek baar aur pooch rahi hoon, kyunki aapke baad aur log wait kar rahe hain. Kya aap abhi bhi saath hain? Na ho paaye toh bhi bata do, koi baat nahi.",
+        "I am asking once more, because others are waiting after you. Are you still able to take part? If not, just say so. That is all right.",
+    ),
     "thank_you": (
         "{next} को मिल गया। शुक्रिया!",
         "{next} ko mil gaya. Shukriya!",
@@ -304,7 +309,7 @@ BUTTONS = {
     ),
 }  # fmt: skip
 ASKS = {
-    "join_chain": "yes_no", "reminder": "yes_no", "meeting_suggested": "yes_no",
+    "join_chain": "yes_no", "reminder": "yes_no", "still_there": "yes_no", "meeting_suggested": "yes_no",
     "meeting_agreed": "got_it", "someone_is_coming": "got_it", "did_it_arrive": "got_it",
 }  # fmt: skip
 

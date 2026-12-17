@@ -7,9 +7,10 @@ from datetime import datetime
 
 from pydantic import TypeAdapter
 
-from . import agent, rules
-from .agent import Brain, Reply, Step
-from .book import Asked, Book, Event, Meeting, Member, Message
+from . import agent, mender, rules
+from .agent import Reply
+from .book import Asked, Book, Event, Meeting, Member, Message, Past
+from .models import Brain, Step
 from .run import Break, Run
 from .words import buttons, put
 
@@ -70,12 +71,13 @@ class Town:
     def trim(self) -> None:
         self.book.rulings = self.book.rulings[-KEEP:]
         self.book.events = self.book.events[-400:]
+        self.book.past = self.book.past[-200:]
 
     def look_for_chains(self, now: datetime) -> list[Sent]:
         return self.send(self.book.start_chains(now), now)
 
     def pass_time(self, now: datetime, models: list[Brain] | None = None) -> list[Sent]:
-        messages, steps = agent.pass_time(self.book, now, models)
+        messages, steps = mender.pass_time(self.book, now, models)
         self.note(steps, "", now)
         return [*self.send(messages, now), *self.look_for_chains(now)]
 
@@ -123,6 +125,8 @@ class Saved:
     now: datetime | None
     you: str | None
     turns: int
+    lowest: float | None = None
+    past: list[Past] = field(default_factory=list)
 
 
 _SAVED = TypeAdapter(Saved)
@@ -137,7 +141,7 @@ def dump(town: Town) -> bytes:
         Saved(
             town.id, b.members, b.runs, [(*k, v) for k, v in b.asked.items()],
             [(*k, v) for k, v in b.meetings.items()], b.open_breaks, b.unfinished, b.events,
-            b.rulings, b.cold_night, chats, town.notes, town.now, town.you, town.turns,
+            b.rulings, b.cold_night, chats, town.notes, town.now, town.you, town.turns, b.lowest, b.past,
         )  # fmt: skip
     )
 
@@ -149,4 +153,5 @@ def load(data: bytes | str) -> Town:
     book.asked = {(run, who): asked for run, who, asked in s.asked}
     book.meetings = {(run, who): meeting for run, who, meeting in s.meetings}
     book.events, book.rulings, book.cold_night = s.events, s.rulings, s.cold_night
+    book.lowest, book.past = s.lowest, s.past
     return Town(s.id, book, s.chats, s.notes, s.now, s.you, s.turns)

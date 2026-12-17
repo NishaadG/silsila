@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from . import rules
 from .domain import Item, Link, Need, Person, Priority
 from .finder import Finder
-from .run import Break, Repair, RuleBroken, Run, Trouble, confirm, mend, repairs, say_yes, snap, start
+from .run import Break, Repair, RuleBroken, Run, Trouble, confirm, holds_up, mend, repairs, say_yes, snap, start
 
 
 @dataclass(frozen=True)
@@ -37,6 +37,8 @@ class Member:
     contact: str | None = None  # whoever reported them, if they cannot be messaged
     stopped: bool = False
     warmed: bool = False
+    dropped: int = 0  # said yes, then pulled out. Saying no when first asked never counts
+    quiet: int = 0  # never answered
 
     @property
     def reach(self) -> str:
@@ -63,6 +65,7 @@ class Event:
 class Asked:
     at: datetime
     reminded: bool = False
+    until: datetime | None = None  # asked once more, and given this long
 
 
 @dataclass(frozen=True)
@@ -71,6 +74,18 @@ class Meeting:
     when: str
     place: str
     agreed: bool = False
+
+
+@dataclass(frozen=True)
+class Past:
+    """A decision made when a chain was in trouble, and how it turned out."""
+
+    at: datetime
+    run: str
+    what: str  # "repair" or "wait"
+    who: str
+    more: int  # people it was meant to reach
+    ended: str = ""  # "finished" or "broke", "answered" or "silent". Empty while we do not know
 
 
 class Book:
@@ -84,6 +99,8 @@ class Book:
         self.events: list[Event] = []
         self.rulings: list[rules.Ruling] = []
         self.cold_night = False
+        self.lowest: float | None = None  # Celsius, from tonight's forecast
+        self.past: list[Past] = []
 
     # People
 
@@ -185,6 +202,7 @@ class Book:
             run = say_yes(run, index, person_id)
         self.runs[run.id] = run
         self.asked.pop((run.id, person_id), None)
+        self._learn(run.id, "wait", "answered", person_id)
         self._log(now, run.id, "said_yes", person_id)
         return self._open_current(run, now)
 
@@ -270,15 +288,16 @@ class Book:
         )
         out = self._message(link.giver, "thank_you", link=link)
         if run.finished:
+            self._learn(run.id, "repair", "finished")
             self._log(now, run.id, "finished")
             return out
         return out + self._open_current(run, now)
 
-    def trouble(self, person_id: str, trouble: Trouble, now: datetime, size: str | None = None) -> Break:
+    def trouble(self, person_id: str, trouble: Trouble, now: datetime, size: str | None = None, quiet: bool = False) -> Break:
         """Snaps the chain. The caller then picks from `choices` and calls `carry_on`."""
         run = self._need_run(person_id)
         broken = snap(run, person_id, trouble)
-        member = self.members[person_id]
+        member = self._remember(run, person_id, trouble, quiet)
         if trouble == Trouble.DID_NOT_FIT and size:
             need = replace(member.person.need, size=size)
             self.members[person_id] = replace(member, person=replace(member.person, need=need))
@@ -294,20 +313,68 @@ class Book:
         self._log(now, run.id, "snapped", person_id, trouble)
         return broken
 
+    def _remember(self, run: Run, person_id: str, trouble: Trouble, quiet: bool) -> Member:
+        """What this says about the person, and about the last decision made for this chain."""
+        member = self.members[person_id]
+        promised = any(who == person_id for i, who in run.said_yes if i >= run.done)
+        if trouble == Trouble.NO_REPLY or quiet:
+            member = replace(member, quiet=member.quiet + 1)
+        elif trouble in (Trouble.DECLINED, Trouble.KEPT_IT) and promised:
+            member = replace(member, dropped=member.dropped + 1)
+        self.members[person_id] = member
+        self._learn(run.id, "wait", "silent", person_id)
+        self._learn(run.id, "repair", "broke")
+        return member
+
+    def _learn(self, run_id: str, what: str, ended: str, who: str | None = None) -> None:
+        self.past = [
+            replace(p, ended=ended) if (p.run, p.what, p.ended) == (run_id, what, "") and who in (None, p.who) else p
+            for p in self.past
+        ]
+
     def choices(self, run_id: str) -> list[Repair]:
-        broken = self.open_breaks[run_id]
-        people = [m.person for m in self.members.values()]
-        return repairs(broken, people, self._busy(leave_out=run_id))
+        return self.ways(self.open_breaks[run_id])
+
+    def ways(self, broken: Break, longest: int | None = None, without: Iterable[str] = ()) -> list[Repair]:
+        """Ways to carry on. Nobody outside can be left out on purpose."""
+        left_out = {p for p in without if self.members[p].person.priority != Priority.OUTSIDE}
+        busy = self._busy(leave_out=broken.run.id) | left_out
+        return repairs(broken, [m.person for m in self.members.values()], busy, longest=longest)
+
+    def ask_again(self, person_id: str, minutes: int, now: datetime, why: str = "") -> list[Message]:
+        """Gives somebody who went quiet one more chance. The rules decide whether the others can wait."""
+        run = self._need_run(person_id)
+        key = (run.id, person_id)
+        asked = self.asked.get(key)
+        if asked is None:
+            raise RuleBroken("nothing is waiting for this person's answer")
+        self._allow(
+            rules.AGENT,
+            "WaitLonger",
+            person_id,
+            askedTwice=asked.until is not None,
+            coldNight=self.cold_night,
+            outsideWaiting=any(self.members[p].person.priority == Priority.OUTSIDE for p in run.waiting),
+        )
+        minutes = min(max(minutes, 10), 60)
+        self.asked[key] = replace(asked, reminded=True, until=now + timedelta(minutes=minutes))
+        self.past.append(Past(now, run.id, "wait", person_id, len(run.waiting)))
+        self._log(now, run.id, "waited", person_id)
+        if why:
+            self._log(now, run.id, "why", person_id, why)
+        return self._message(person_id, "still_there", run=run.id)
 
     def carry_on(self, run_id: str, repair: Repair | None, now: datetime) -> list[Message]:
-        if repair is not None and repair not in self.choices(run_id):
-            raise RuleBroken("that repair is not one of the valid choices any more")
+        people = [m.person for m in self.members.values()]
+        if repair and not holds_up(self.open_breaks[run_id], repair, people, self._busy(leave_out=run_id)):
+            raise RuleBroken("that repair would not work any more")
         broken = self.open_breaks.pop(run_id)
         run = mend(broken, repair)
         out: list[Message] = []
         if repair is not None:
             self.runs[run_id] = run
             self._log(now, run_id, "repaired", repair.links[0].receiver)
+            self.past.append(Past(now, run_id, "repair", repair.links[0].receiver, len(repair.links)))
             out += self._ask(run, range(run.done, len(run.links)), now)
         else:
             self.runs[run_id] = run
@@ -352,6 +419,8 @@ class Book:
                 if waited >= waits.give_up and not asked.reminded:
                     self.asked[(run_id, who)] = replace(asked, reminded=True)
                     out += self._message(who.removeprefix("handover-"), "did_it_arrive", run=run_id)
+            elif asked.until and now < asked.until:
+                continue
             elif waited >= waits.give_up:
                 silent.append(who)
             elif waited >= waits.remind and not asked.reminded:

@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from . import demo
-from .agent import brains
+from .models import brains
 from .run import RuleBroken
 from .store import Conflict, Missing, open_store
 from .town import Town
