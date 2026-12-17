@@ -11,6 +11,7 @@ from test_store import table
 from silsila.places import Place, read
 from silsila.telegram import Incoming, Telegram, handle
 from silsila.town import Sent, Town
+from silsila.words import LANGUAGES, PICKS, say
 
 DECCAN = {"latitude": 18.5167, "longitude": 73.8411}
 
@@ -29,9 +30,11 @@ def tell(town, chat, text=None, location=None, name="Asha"):
     return handle(town, replace(said, area="Deccan") if said.at else said, NOW, [])
 
 
-def test_the_first_question_is_where_they_are():
+def test_first_the_language_and_then_where_they_are():
     town = Town("t")
-    sent = tell(town, 1, "ek kambal hai")
+    for first in ("/start", "ek kambal hai"):
+        assert tell(town, 1, first)[0].buttons == tuple(PICKS)
+    sent = tell(town, 1, "Hinglish")
     assert sent[0].buttons == ("Location bhejo",) and not town.book.members
     assert "Deccan" in tell(town, 1, location=DECCAN)[0].text
     tell(town, 1, "ek extra kambal hai")
@@ -66,6 +69,13 @@ def test_the_token_never_appears_in_errors():
     with pytest.raises(RuntimeError) as problem:
         Telegram("123:SECRET", http).send(Sent("1", "hi"))
     assert "SECRET" not in str(problem.value)
+
+
+def test_the_token_never_appears_in_logs(caplog):
+    caplog.set_level("INFO")
+    http = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"result": {}})))
+    Telegram("123:SECRET", http).send(Sent("1", "hi"))
+    assert "SECRET" not in caplog.text
 
 
 def test_stop_deletes_the_chat_when_saved():
@@ -157,6 +167,30 @@ def test_every_district_is_its_own_town(aws, monkeypatch):
     monkeypatch.setattr(lambdas.weather, "lowest_tonight", lambda lat, lon, now: 4.0 if lat > 20 else 12.0)
     nights = {t["town"]: lambdas.evening(t, None)["cold"] for t in lambdas.towns({}, None)}
     assert nights == {"mh-pune": False, "up-lucknow": True}
+
+
+def test_a_chosen_language_stays_until_it_is_changed(aws):
+    lambdas, _, _, _ = aws
+    ids = iter(range(100))
+
+    def write(text=None, location=None):
+        lambdas.worker({"Records": [{"body": json.dumps(update(next(ids), 1, text, location))}]}, None)
+        return lambdas.store.get("mh-pune").book.members["1"] if lambdas.store.home("1") else None
+
+    write("/start")
+    write("मराठी")
+    assert write(location=DECCAN).language == "mr"
+    assert write("I have a spare blanket").language == "mr", "they chose, so one English message changes nothing"
+    assert lambdas.store.get("mh-pune").chats["1"][-1].text == say("offer_saved", "mr", kind="ब्लँकेट")
+    assert write("/language").language == "mr"
+    assert write("English").language == "en"
+
+
+def test_every_language_can_be_chosen():
+    assert list(PICKS.values()) == list(LANGUAGES)
+    for button, language in PICKS.items():
+        sent = tell(Town("t"), 1, button)
+        assert sent[0].text == say("hello", language) and len(sent[0].buttons) == 1
 
 
 def address(code, state, district, city, area, country="IN"):

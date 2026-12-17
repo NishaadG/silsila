@@ -20,6 +20,7 @@ def call(method: str, **body) -> None:
 call("setWebhook", url=f"{url}/telegram", secret_token=secrets["TELEGRAM_SECRET"], allowed_updates=["message"], max_connections=10)
 call("setMyCommands", commands=[
     {"command": "start", "description": "Share where you are and begin"},
+    {"command": "language", "description": "भाषा बदलें · Change language"},
     {"command": "stop", "description": "Leave, and delete my details"},
 ])  # fmt: skip
 call("setMyShortDescription", short_description="Your spare jacket can start a chain that warms a whole lane.")

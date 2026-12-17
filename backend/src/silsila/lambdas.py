@@ -85,6 +85,9 @@ def worker(event: dict, _context) -> None:
 
 def _deliver(said: telegram.Incoming) -> Town | None:
     """Hands a message to the right town. A location from a new district moves the person there."""
+    if language := telegram.picked(said):
+        store.choose_language(said.chat, language)
+    said = replace(said, language=language or store.language(said.chat))
     home = store.home(said.chat)
     if said.at is None:
         return _handle(home or LOBBY, said)

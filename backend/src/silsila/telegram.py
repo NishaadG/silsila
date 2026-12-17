@@ -16,15 +16,11 @@ from .domain import Person
 from .more_words import MORE
 from .run import RuleBroken
 from .town import Line, Sent, Town
-from .words import BUTTONS, kind_word, say
+from .words import BUTTONS, LANGUAGES, PICKS, WHICH_LANGUAGE, kind_word, say
 
 log = logging.getLogger(__name__)
+logging.getLogger("httpx").setLevel(logging.WARNING)  # it logs every URL, and ours hold the bot token
 
-HELLO = (
-    "Namaste! Main Silsila hoon. Garam kapde ek se doosre tak pahunchati hoon: aapka purana kisi ke kaam aata hai, "
-    "kisi aur ka aapke.\n\nPehle apni location bhej do, taaki paas ke log dhoondh sakun. Doosron ko sirf aapka naam aur "
-    "ilaaka dikhta hai. Band karna ho toh kabhi bhi \"stop\" likho."
-)
 ABROAD = "Abhi Silsila sirf India mein chalta hai. Silsila only works in India for now."
 SAVED = {
     "hi": "{area} लिख लिया। आपके पास देने को क्या है, या क्या चाहिए? बोलकर भी भेज सकते हैं।",
@@ -45,6 +41,7 @@ class Incoming:
     voice: str | None = None
     at: tuple[float, float] | None = None
     area: str = ""  # the rough area of `at`, or empty if it is outside India
+    language: str | None = None  # the one they chose, if they have
 
     @classmethod
     def read(cls, update: dict) -> Incoming | None:
@@ -65,11 +62,29 @@ class Incoming:
         )
 
 
+def picked(said: Incoming) -> str | None:
+    """The language button they just pressed."""
+    return PICKS.get(said.text.strip())
+
+
+def _hello(said: Incoming) -> Sent:
+    language = said.language or "hinglish"
+    return Sent(said.chat, say("hello", language), BUTTONS["location"][LANGUAGES.index(language)])
+
+
 def handle(town: Town, said: Incoming, now: datetime, models: list[Brain] | None = None) -> list[Sent]:
     """One Telegram message, already turned into text if it was spoken."""
     member = town.book.members.get(said.chat)
-    if said.text.startswith("/start") or (member is None and said.at is None):
-        return [Sent(said.chat, HELLO, BUTTONS["location"][1])]
+    here = member is not None and not member.stopped
+    if language := picked(said):
+        if not here:
+            return [_hello(replace(said, language=language))]
+        town.book.members[said.chat] = replace(member, language=language, chose_language=True)
+        return [Sent(said.chat, say("language_set", language))]
+    if said.text.startswith(("/start", "/language")) or (not here and said.at is None and not said.language):
+        return [Sent(said.chat, WHICH_LANGUAGE, tuple(PICKS))]
+    if not here and said.at is None:
+        return [_hello(said)]
     if said.text.startswith("/stop"):
         return town.hear(said.chat, "stop", now, [])
     if said.at and not said.area:
@@ -78,8 +93,6 @@ def handle(town: Town, said: Incoming, now: datetime, models: list[Brain] | None
         return _located(town, said, member, now)
     if not said.text.strip():
         return [Sent(said.chat, say("not_understood", member.language))]
-    if member.stopped:
-        return [Sent(said.chat, HELLO, BUTTONS["location"][1])]
     return town.hear(said.chat, said.text, now, models)
 
 
@@ -98,14 +111,14 @@ def _located(town: Town, said: Incoming, member: Member | None, now: datetime) -
         town._write(said.chat, Line("assistant", text, now, "message"))
         return [Sent(said.chat, text), *town.look_for_chains(now)]
 
-    language = member.language if member else "hinglish"
+    language = said.language or (member.language if member else "hinglish")
     if member and town.book.run_of(said.chat):
         return [Sent(said.chat, say("nothing_open", language))]
     person = Person(said.chat, said.name, lat, lon)
     if member and not member.stopped:
         person = replace(member.person, lat=lat, lon=lon)
     try:
-        town.book.save(Member(person, area, language))
+        town.book.save(Member(person, area, language, said.language is not None))
     except RuleBroken:
         return [Sent(said.chat, say("nothing_open", language))]
     return [Sent(said.chat, SAVED[language].format(area=area)), *town.look_for_chains(now)]
@@ -128,7 +141,8 @@ class Telegram:
         if message.buttons:
             wants_location = message.buttons in BUTTONS["location"]
             keys = [{"text": b, **({"request_location": True} if wants_location else {})} for b in message.buttons]
-            body["reply_markup"] = {"keyboard": [keys], "resize_keyboard": True, "one_time_keyboard": True}
+            rows = [keys] if len(keys) <= 3 else [keys[i : i + 2] for i in range(0, len(keys), 2)]
+            body["reply_markup"] = {"keyboard": rows, "resize_keyboard": True, "one_time_keyboard": True}
         else:
             body["reply_markup"] = {"remove_keyboard": True}
         self._call("sendMessage", **body)

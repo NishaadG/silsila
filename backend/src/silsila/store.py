@@ -37,6 +37,8 @@ class Store(Protocol):
     def change(self, town_id: str, change: Change, once: str | None = None) -> Town | None: ...
     def home(self, person: str) -> str | None: ...
     def move(self, person: str, town_id: str | None) -> None: ...
+    def language(self, person: str) -> str | None: ...
+    def choose_language(self, person: str, language: str) -> None: ...
     def open(self, town_id: str, lat: float, lon: float) -> None: ...
     def towns(self) -> list[dict]: ...
 
@@ -49,6 +51,7 @@ class Memory:
         self.handled: set[tuple[str, str]] = set()
         self.outbox: list[Sent] = []
         self.homes: dict[str, str] = {}
+        self.languages: dict[str, str] = {}
         self.opened: dict[str, dict] = {}
 
     def get(self, town_id: str) -> Town:
@@ -74,9 +77,17 @@ class Memory:
         return self.homes.get(person)
 
     def move(self, person: str, town_id: str | None) -> None:
-        self.homes.pop(person, None)
         if town_id:
             self.homes[person] = town_id
+        else:
+            self.homes.pop(person, None)
+            self.languages.pop(person, None)
+
+    def language(self, person: str) -> str | None:
+        return self.languages.get(person)
+
+    def choose_language(self, person: str, language: str) -> None:
+        self.languages[person] = language
 
     def open(self, town_id: str, lat: float, lon: float) -> None:
         if town_id not in self.saved:
@@ -170,15 +181,31 @@ class Dynamo:
     def _person(person: str) -> dict:
         return {"pk": {"S": f"PERSON#{person}"}, "sk": {"S": "HOME"}}
 
+    def _about(self, person: str, what: str) -> str | None:
+        item = self.db.get_item(TableName=self.table, Key=self._person(person), ConsistentRead=True).get("Item", {})
+        return item[what]["S"] if what in item else None
+
+    def _note(self, person: str, what: str, value: str) -> None:
+        self.db.update_item(
+            TableName=self.table, Key=self._person(person), UpdateExpression="SET #what = :value",
+            ExpressionAttributeNames={"#what": what}, ExpressionAttributeValues={":value": {"S": value}},
+        )  # fmt: skip
+
     def home(self, person: str) -> str | None:
-        item = self.db.get_item(TableName=self.table, Key=self._person(person), ConsistentRead=True).get("Item")
-        return item["town"]["S"] if item else None
+        return self._about(person, "town")
 
     def move(self, person: str, town_id: str | None) -> None:
+        """Nothing about them is kept here once they have no town."""
         if town_id:
-            self.db.put_item(TableName=self.table, Item={**self._person(person), "town": {"S": town_id}})
+            self._note(person, "town", town_id)
         else:
             self.db.delete_item(TableName=self.table, Key=self._person(person))
+
+    def language(self, person: str) -> str | None:
+        return self._about(person, "language")
+
+    def choose_language(self, person: str, language: str) -> None:
+        self._note(person, "language", language)
 
     def open(self, town_id: str, lat: float, lon: float) -> None:
         """Starts a town the first time somebody from there writes."""

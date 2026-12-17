@@ -96,3 +96,11 @@ def test_people_have_a_town_and_towns_are_listed_once(store):
     assert store.towns() == [{"town": "jh-ranchi", "lat": 23.3, "lon": 85.3}], "never the exact point"
     store.move("7", None)
     assert store.home("7") is None
+
+
+def test_the_chosen_language_outlives_a_move_but_not_leaving(store):
+    store.choose_language("7", "mr")
+    store.move("7", "mh-pune")
+    assert (store.home("7"), store.language("7")) == ("mh-pune", "mr")
+    store.move("7", None)
+    assert store.language("7") is None

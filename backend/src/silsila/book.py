@@ -33,6 +33,7 @@ class Member:
     person: Person
     area: str
     language: str = "hi"
+    chose_language: bool = False  # if not, we answer in whatever they last wrote
     contact: str | None = None  # whoever reported them, if they cannot be messaged
     stopped: bool = False
     warmed: bool = False

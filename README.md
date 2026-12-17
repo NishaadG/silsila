@@ -4,7 +4,7 @@ One spare jacket can warm more than one person. Aarav's new jacket frees his old
 
 **[Message the bot](https://t.me/silsila_india_bot)** on Telegram, or **[Try it](https://6qg0xaepth.execute-api.ap-south-1.amazonaws.com/try)** with an invented neighbourhood. No sign-up.
 
-Silsila finds these chains anywhere in India, runs the handovers over chat, and finds another way when somebody drops out. It writes in Hindi, Hinglish, English, Marathi, Punjabi, Bengali and Gujarati, and each person in a chain gets their own language.
+Silsila finds these chains anywhere in India, runs the handovers over chat, and finds another way when somebody drops out. It writes in Hindi, Hinglish, English, Marathi, Punjabi, Bengali and Gujarati, and each person picks their own language when they start. `/language` changes it.
 
 **The rule everything rests on:** you give yours away only after yours has arrived. A chain can break, but nobody ends up colder than they started.
 

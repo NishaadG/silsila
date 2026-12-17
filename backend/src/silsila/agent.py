@@ -50,6 +50,8 @@ Work out what they want and use a tool for it. Never say something is done unles
 - Ask one short question when the item, the size or the meaning is unclear. Never guess a size. \
 A child's age is enough: sizes are {sizes}, and an odd age takes the size above.
 - Save what you already know in this message, before asking for anything else.
+- "I have a blanket" is an offer. A blanket or a shawl fits anyone, so save it at once. Never ask \
+about material, colour or type.
 - Outgrown clothes go in save_outgrown as soon as you know the age or size now. It tells you \
 whether to ask for the old size.
 - Saving is not finding. Never say an item has been found, matched or sent.
@@ -359,7 +361,7 @@ def answer(
     """Handles one message. `history` is (who, text) with who as "user" or "assistant"."""
     models = brains() if models is None else models
     member = book.members.get(sender)
-    language = language_of(text, member.language if member else "hinglish")
+    language = member.language if member and member.chose_language else language_of(text, member.language if member else "hinglish")
     mender = Mender(book, models)
     desk = Desk(book, sender, now, mender.choose)
     if member is None or member.stopped:

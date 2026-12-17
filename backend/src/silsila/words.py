@@ -151,6 +151,16 @@ TEXTS: dict[str, tuple[str, str, str]] = {
         "{of} mein se {done} logon tak pahunch chuka hai. Aapse pehle {before_you} aur hain.",
         "{done} of {of} handovers are done. {before_you} to go before yours.",
     ),
+    "hello": (
+        "नमस्ते! मैं सिलसिला हूँ। मैं गर्म कपड़े एक से दूसरे तक पहुँचाती हूँ: आपका पुराना किसी के काम आता है, किसी और का आपके।\n\nपहले अपनी लोकेशन भेज दीजिए, ताकि पास के लोग ढूँढ सकूँ। दूसरों को सिर्फ़ आपका नाम और इलाक़ा दिखता है। भाषा बदलने के लिए /language, बंद करने के लिए /stop लिखिए।",
+        "Namaste! Main Silsila hoon. Garam kapde ek se doosre tak pahunchati hoon: aapka purana kisi ke kaam aata hai, kisi aur ka aapke.\n\nPehle apni location bhej do, taaki paas ke log dhoondh sakun. Doosron ko sirf aapka naam aur ilaaka dikhta hai. Language badalne ke liye /language, band karne ke liye /stop likho.",
+        "Hello! I am Silsila. I pass warm clothes from one person to the next: your old one helps somebody, and somebody else's helps you.\n\nPlease send your location first, so I can look nearby. Others see only your name and rough area. To change the language write /language, and to leave write /stop.",
+    ),
+    "language_set": (
+        "ठीक है, अब से हिन्दी में बात करूँगी। बदलने के लिए /language लिखिए।",
+        "Theek hai, ab se Hinglish mein baat karungi. Badalne ke liye /language likho.",
+        "All right, I will use English from now on. To change it, write /language.",
+    ),
     "ask_size": ("कौन सा साइज़? बच्चा है तो उम्र बता दीजिए।", "Kaunsa size? Bachcha hai toh umar bata do.", "Which size? For a child, the age is enough."),
     "ask_old_size": (
         "और पुराना वाला किस साइज़ का है? आपका नया आने के बाद वह किसी और के काम आएगा।",
@@ -297,6 +307,11 @@ ASKS = {
     "join_chain": "yes_no", "reminder": "yes_no", "meeting_suggested": "yes_no",
     "meeting_agreed": "got_it", "someone_is_coming": "got_it", "did_it_arrive": "got_it",
 }  # fmt: skip
+
+
+# What each person sees when choosing, in the order of LANGUAGES.
+PICKS = dict(zip(("हिन्दी", "Hinglish", "English", "मराठी", "ਪੰਜਾਬੀ", "বাংলা", "ગુજરાતી"), LANGUAGES, strict=True))
+WHICH_LANGUAGE = "Namaste! भाषा चुनिए · भाषा निवडा · ਭਾਸ਼ਾ ਚੁਣੋ · ভাষা বেছে নিন · ભાષા પસંદ કરો\n\nChoose your language:"
 
 
 def meaning(text: str) -> str:
