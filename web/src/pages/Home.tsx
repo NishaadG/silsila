@@ -46,6 +46,24 @@ export function Home() {
           </p>
         </div>
       </section>
+
+      <section className="paper two">
+        <h2>Anywhere in India.</h2>
+        <div>
+          <p>
+            Between 2019 and 2023, 3,639 people in India died of exposure to cold, according to{' '}
+            <a href="https://morungexpress.com/3639-cold-wave-deaths-from-2019-2023-nhrc-directs-states-to-protect-homeless-infants">
+              national crime records cited by the Human Rights Commission
+            </a>
+            .
+          </p>
+          <p>
+            Share a location in any district and Silsila looks for neighbours there. Each district has its own chains, and
+            every evening it checks its own weather. On a dangerously cold night it waits less before finding another way.
+          </p>
+          <p>Write in Hindi, Hinglish, English, Marathi, Punjabi, Bengali or Gujarati.</p>
+        </div>
+      </section>
     </main>
   )
 }

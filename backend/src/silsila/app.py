@@ -29,6 +29,10 @@ class Who(BaseModel):
     who: str = Field(max_length=20)
 
 
+class Where(BaseModel):
+    city: str = Field("delhi", pattern=f"^({'|'.join(demo.CITIES)})$")
+
+
 class Wait(BaseModel):
     minutes: int = Field(ge=5, le=180)
 
@@ -54,8 +58,8 @@ def health() -> dict:
 
 
 @app.post("/api/try", status_code=201)
-def start() -> dict:
-    town = demo.new_town(f"try-{uuid4().hex[:12]}")
+def start(where: Where | None = None) -> dict:
+    town = demo.new_town(uuid4().hex[:12], (where or Where()).city)
     store.add(town, days=1)
     return demo_view(town)
 

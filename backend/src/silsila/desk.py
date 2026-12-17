@@ -67,6 +67,7 @@ class Desk:
         kind, size = self._check(kind, size)
         person = replace(self.me.person, passes_on=Item(f"{self.sender}-{kind}-{self.now:%m%d%H%M%S}", kind, size))
         self.book.save(replace(self.me, person=person, warmed=False))
+        self.book.unfinished.pop(self.sender, None)
         waits = person.need is not None
         return Outcome("offer_saved", {"kind": kind, "size": size, "after_yours_arrives": waits}, [])
 
@@ -79,6 +80,15 @@ class Desk:
         person = replace(self.me.person, need=Need(kinds, size), priority=priority)
         self.book.save(replace(self.me, person=person, warmed=False))
         return Outcome("need_saved", {"kind": kind, "size": size}, [])
+
+    def outgrown(self, kind: str, size: str | None, old_size: str | None = None) -> Outcome:
+        """They need the new size now, and can pass the old one on once the new one arrives."""
+        needed = self.save_need(kind, size, True)
+        if old_size in SIZES or needed.data["kind"] not in SIZED:
+            return self.save_offer(kind, old_size)
+        # We know what fits now, not what the old one was. That has to be asked.
+        self.book.unfinished[self.sender] = ("offer", needed.data["kind"])
+        return Outcome("ask", {"missing": "old_size", "intent": "outgrown", "kind": needed.data["kind"]}, [])
 
     def report_outside(
         self, kind: str, size: str | None, lat: float, lon: float, area: str, language: str = "hi"
@@ -154,6 +164,15 @@ class Desk:
             reading = finish(started, reading, message)
         return self.act(reading)
 
+    def certain(self, message: str) -> Reading | None:
+        """Something to save that is plain from the words alone. Nothing is changed."""
+        reading = read(message)
+        started = self.book.unfinished.get(self.sender)
+        if started and started[0] != "outside" and reading.intent in ("unclear", "need", "offer"):
+            reading = finish(started, reading, message)
+        sure = reading.intent in ("offer", "need", "outgrown", "outside") and not reading.missing
+        return reading if sure else None
+
     def act(self, r: Reading) -> Outcome:
         if r.missing:
             self.book.unfinished[self.sender] = (r.intent, r.kind)
@@ -176,10 +195,7 @@ class Desk:
             case "need":
                 return self.save_need(r.kind, r.size)
             case "outgrown":
-                self.save_need(r.kind, r.size)
-                # We know what fits now, not what the old one was. That has to be asked.
-                self.book.unfinished[self.sender] = ("offer", r.kind)
-                return Outcome("ask", {"missing": "old_size", "intent": "outgrown", "kind": r.kind}, [])
+                return self.outgrown(r.kind, r.size)
             case "outside":
                 return self.ask_where(r.kind)
         return Outcome("not_understood", {}, [])

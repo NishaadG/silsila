@@ -92,7 +92,7 @@ def read(message: str) -> Reading:
     text = re.sub(r"\s+", " ", message.translate(DIGITS).lower()).strip()
     kind, size = find_kind(text), find_size(text)
 
-    if _has(r"stop|band karo|hata do|remove me|leave me|message mat|बंद करो|हटा दो|मैसेज मत", text):
+    if _has(r"stop|band karo|hata do|remove me|leave me|message mat|बंद करो|हटा दो|मैसेज मत", re.sub(r"bus[ -]?stop", "", text)):
         return Reading("stop")
     if _has(r"fit nahi\w*|nahi aa raha|doesn'?t fit|does not fit|too small for|chhota pad|chota pad|फिट नहीं|छोटा पड़", text):
         return Reading("problem", size=size, trouble="did_not_fit", missing=() if size else ("size",))

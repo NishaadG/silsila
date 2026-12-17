@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 
 import boto3
 import httpx
@@ -7,6 +8,7 @@ from moto import mock_aws
 from test_book import NOW
 from test_store import table
 
+from silsila.places import Place, read
 from silsila.telegram import Incoming, Telegram, handle
 from silsila.town import Sent, Town
 
@@ -23,7 +25,8 @@ def update(n, chat, text=None, location=None, name="Asha", **extra):
 
 
 def tell(town, chat, text=None, location=None, name="Asha"):
-    return handle(town, Incoming.read(update(1, chat, text, location, name)), NOW, [])
+    said = Incoming.read(update(1, chat, text, location, name))
+    return handle(town, replace(said, area="Deccan") if said.at else said, NOW, [])
 
 
 def test_the_first_question_is_where_they_are():
@@ -76,8 +79,15 @@ def test_stop_deletes_the_chat_when_saved():
     assert "1" not in again.chats and again.book.members["1"].person.name == "Someone"
 
 
-@mock_aws
-def test_from_webhook_to_outgoing_message(monkeypatch):
+PLACES = {
+    18.5167: Place("mh-pune", "Pune", "Deccan"), 26.85: Place("up-lucknow", "Lucknow", "Hazratganj"),
+    24.86: Place(""),
+}  # fmt: skip
+LUCKNOW, KARACHI = {"latitude": 26.85, "longitude": 80.94}, {"latitude": 24.86, "longitude": 67.0}
+
+
+@pytest.fixture
+def aws(monkeypatch):
     for name, value in {
         "AWS_ACCESS_KEY_ID": "testing", "AWS_SECRET_ACCESS_KEY": "testing", "AWS_DEFAULT_REGION": "ap-south-1",
         "TELEGRAM_SECRET": "s3cret", "TELEGRAM_TOKEN": "1:x",
@@ -85,17 +95,23 @@ def test_from_webhook_to_outgoing_message(monkeypatch):
         monkeypatch.setenv(name, value)
     for name in ("GEMINI_API_KEY", "GROQ_API_KEY", "BEDROCK_MODEL"):
         monkeypatch.delenv(name, raising=False)
-    db = table()
-    sqs = boto3.client("sqs")
-    queue = sqs.create_queue(QueueName="q.fifo", Attributes={"FifoQueue": "true"})["QueueUrl"]
-    monkeypatch.setenv("QUEUE", queue)
-    from silsila import lambdas
-    from silsila.store import Dynamo
+    with mock_aws():
+        db = table()
+        sqs = boto3.client("sqs")
+        queue = sqs.create_queue(QueueName="q.fifo", Attributes={"FifoQueue": "true"})["QueueUrl"]
+        monkeypatch.setenv("QUEUE", queue)
+        from silsila import lambdas
+        from silsila.store import Dynamo
 
-    monkeypatch.setattr(lambdas, "store", Dynamo("silsila", db))
-    said = []
-    monkeypatch.setattr(Telegram, "_call", lambda self, method, **body: said.append((method, body)))
+        monkeypatch.setattr(lambdas, "store", Dynamo("silsila", db))
+        monkeypatch.setattr(lambdas.places, "look_up", lambda lat, lon: PLACES[lat])
+        lambdas.said = []
+        monkeypatch.setattr(Telegram, "_call", lambda self, method, **body: lambdas.said.append((method, body)))
+        yield lambdas, db, sqs, queue
 
+
+def test_from_webhook_to_outgoing_message(aws):
+    lambdas, db, sqs, queue = aws
     event = {"headers": {"X-Telegram-Bot-Api-Secret-Token": "s3cret"}, "body": json.dumps(update(7, 1, location=DECCAN))}
     assert lambdas.webhook({**event, "headers": {}}, None)["statusCode"] == 403
     assert lambdas.webhook(event, None)["statusCode"] == 200
@@ -107,7 +123,54 @@ def test_from_webhook_to_outgoing_message(monkeypatch):
     assert len(queued) == 1
     stream = [{"eventName": "INSERT", "dynamodb": {"NewImage": queued[0], "SequenceNumber": "1"}}]
     assert lambdas.send({"Records": stream}, None) == {"batchItemFailures": []}
-    assert said[-1][0] == "sendMessage" and "Deccan" in said[-1][1]["text"]
+    assert lambdas.said[-1][0] == "sendMessage" and "Deccan" in lambdas.said[-1][1]["text"]
+
+
+def test_every_district_is_its_own_town(aws, monkeypatch):
+    lambdas, _, _, _ = aws
+    ids = iter(range(100))
+
+    def write(chat, text=None, location=None):
+        lambdas.worker({"Records": [{"body": json.dumps(update(next(ids), chat, text, location))}]}, None)
+
+    write(1, "hello")
+    assert lambdas.store.home("1") is None, "they have not said where they are"
+    write(1, location=KARACHI)
+    assert lambdas.store.home("1") is None and lambdas.towns({}, None) == []
+    write(1, location=DECCAN)
+    write(1, "ek extra kambal hai")
+    write(2, location=LUCKNOW)
+    write(2, "mujhe kambal chahiye")
+    assert (lambdas.store.home("1"), lambdas.store.home("2")) == ("mh-pune", "up-lucknow")
+    assert not lambdas.store.get("up-lucknow").book.runs, "nobody is matched across the country"
+
+    write(1, location=LUCKNOW)  # they travel, and what they can give travels with them
+    town = lambdas.store.get("up-lucknow")
+    assert lambdas.store.home("1") == "up-lucknow" and [r.people for r in town.book.runs.values()] == [("1", "2")]
+    assert lambdas.store.get("mh-pune").book.members["1"].stopped
+
+    write(1, location=DECCAN)
+    assert lambdas.store.home("1") == "up-lucknow", "not in the middle of a chain"
+    write(1, "stop")
+    assert lambdas.store.home("1") is None
+
+    monkeypatch.setattr(lambdas.weather, "lowest_tonight", lambda lat, lon, now: 4.0 if lat > 20 else 12.0)
+    nights = {t["town"]: lambdas.evening(t, None)["cold"] for t in lambdas.towns({}, None)}
+    assert nights == {"mh-pune": False, "up-lucknow": True}
+
+
+def address(code, state, district, city, area, country="IN"):
+    return {"Country": {"Code2": country}, "Region": {"Code": code, "Name": state}, "SubRegion": {"Name": district},
+            "Locality": city, "District": area}  # fmt: skip
+
+
+def test_places_across_india():
+    assert read(address("BR", "Bihar", "Vaishali", "Patepur", "Ghanipur")) == Place("br-vaishali", "Vaishali", "Ghanipur")
+    assert read(address("LA", "Ladakh", "Leh (Ladakh)", "Leh", "Leh")).town == "la-leh-ladakh"
+    assert read(address("DL", "Delhi", "Central", "Delhi", "Karol Bagh")) == Place("dl-delhi", "Delhi", "Karol Bagh")
+    assert read(address("DL", "Delhi", "Shahdara", "Delhi", "Karkar Duma")).town == "dl-delhi"
+    assert read(address("MH", "Maharashtra", "Mumbai Suburban", "Mumbai", "Bandra East")).town == "mh-mumbai"
+    assert read(address("S", "Sindh", "Karachi", "Karachi", "Saddar", "PK")) == Place("")
 
 
 def test_lowest_temperature_looks_only_at_tonight():

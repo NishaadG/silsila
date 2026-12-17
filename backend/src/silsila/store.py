@@ -1,4 +1,4 @@
-"""Where neighbourhoods are kept.
+"""Where towns are kept.
 
 A change is all or nothing. One DynamoDB transaction writes the new book, marks the incoming
 message as handled, and queues everything to be sent. So:
@@ -35,34 +35,56 @@ class Store(Protocol):
     def get(self, town_id: str) -> Town: ...
     def add(self, town: Town, days: int | None = None) -> None: ...
     def change(self, town_id: str, change: Change, once: str | None = None) -> Town | None: ...
+    def home(self, person: str) -> str | None: ...
+    def move(self, person: str, town_id: str | None) -> None: ...
+    def open(self, town_id: str, lat: float, lon: float) -> None: ...
+    def towns(self) -> list[dict]: ...
 
 
 class Memory:
     """For tests and local runs. Stores the saved form, so it behaves like the real one."""
 
     def __init__(self) -> None:
-        self.towns: dict[str, bytes] = {}
+        self.saved: dict[str, bytes] = {}
         self.handled: set[tuple[str, str]] = set()
         self.outbox: list[Sent] = []
+        self.homes: dict[str, str] = {}
+        self.opened: dict[str, dict] = {}
 
     def get(self, town_id: str) -> Town:
-        if town_id not in self.towns:
+        if town_id not in self.saved:
             raise Missing(town_id)
-        return load(self.towns[town_id])
+        return load(self.saved[town_id])
 
     def add(self, town: Town, days: int | None = None) -> None:
-        self.towns[town.id] = dump(town)
+        self.saved[town.id] = dump(town)
 
     def change(self, town_id: str, change: Change, once: str | None = None) -> Town | None:
         if once and (town_id, once) in self.handled:
             return None
         town = self.get(town_id)
         sent = change(town)
-        self.towns[town_id] = dump(town)
+        self.saved[town_id] = dump(town)
         self.outbox += sent
         if once:
             self.handled.add((town_id, once))
         return town
+
+    def home(self, person: str) -> str | None:
+        return self.homes.get(person)
+
+    def move(self, person: str, town_id: str | None) -> None:
+        self.homes.pop(person, None)
+        if town_id:
+            self.homes[person] = town_id
+
+    def open(self, town_id: str, lat: float, lon: float) -> None:
+        if town_id not in self.saved:
+            self.add(Town(town_id))
+        self.opened.setdefault(town_id, _spot(town_id, lat, lon))
+
+    def towns(self) -> list[dict]:
+        return list(self.opened.values())
 
 
 class Dynamo:
@@ -141,6 +163,56 @@ class Dynamo:
                     return None
                 time.sleep(0.05 * 2**attempt)
         raise Conflict(town_id)
+
+    # Which town somebody is in, and which towns there are.
+
+    @staticmethod
+    def _person(person: str) -> dict:
+        return {"pk": {"S": f"PERSON#{person}"}, "sk": {"S": "HOME"}}
+
+    def home(self, person: str) -> str | None:
+        item = self.db.get_item(TableName=self.table, Key=self._person(person), ConsistentRead=True).get("Item")
+        return item["town"]["S"] if item else None
+
+    def move(self, person: str, town_id: str | None) -> None:
+        if town_id:
+            self.db.put_item(TableName=self.table, Item={**self._person(person), "town": {"S": town_id}})
+        else:
+            self.db.delete_item(TableName=self.table, Key=self._person(person))
+
+    def open(self, town_id: str, lat: float, lon: float) -> None:
+        """Starts a town the first time somebody from there writes."""
+        try:
+            self.add(Town(town_id))
+        except self.db.exceptions.ConditionalCheckFailedException:
+            pass
+        spot = _spot(town_id, lat, lon)
+        try:
+            self.db.put_item(
+                TableName=self.table,
+                Item={
+                    "pk": {"S": "TOWNS"}, "sk": {"S": town_id},
+                    "lat": {"N": str(spot["lat"])}, "lon": {"N": str(spot["lon"])},
+                },
+                ConditionExpression="attribute_not_exists(pk)",
+            )  # fmt: skip
+        except self.db.exceptions.ConditionalCheckFailedException:
+            pass
+
+    def towns(self) -> list[dict]:
+        pages = self.db.get_paginator("query").paginate(
+            TableName=self.table, KeyConditionExpression="pk = :t", ExpressionAttributeValues={":t": {"S": "TOWNS"}}
+        )
+        return [
+            {"town": i["sk"]["S"], "lat": float(i["lat"]["N"]), "lon": float(i["lon"]["N"])}
+            for page in pages
+            for i in page["Items"]
+        ]
+
+
+def _spot(town_id: str, lat: float, lon: float) -> dict:
+    """Near enough for the weather, too rough to find anybody: one decimal is about 11 km."""
+    return {"town": town_id, "lat": round(lat, 1), "lon": round(lon, 1)}
 
 
 def _by_person(sent: list[Sent]) -> list[tuple[str, str, tuple[str, ...]]]:

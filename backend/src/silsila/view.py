@@ -56,7 +56,7 @@ def _link(town: Town, run, index: int, link: Link) -> dict:
 
 def replies(town: Town) -> list[str]:
     """Things the visitor might want to say now. They can always type something else."""
-    me, book = town.book.members[YOU], town.book
+    me, book, meet = town.book.members[YOU], town.book, demo.city_of(town).meet
     if me.stopped:
         return []
     if me.person.need is None and me.person.passes_on is None and not me.warmed:
@@ -76,9 +76,9 @@ def replies(town: Town) -> list[str]:
         return ["Kahan tak pahuncha?"]
     meeting = book.meetings.get((run.id, link.receiver))
     if meeting is None:
-        return ["Aaj 9 baje, Garware bridge", "Kal 8 baje, Nal Stop"] if link.giver == YOU else ["Kahan tak pahuncha?"]
+        return [f"Aaj 9 baje, {meet[YOU]}", f"Kal 8 baje, {meet['dev']}"] if link.giver == YOU else ["Kahan tak pahuncha?"]
     if not meeting.agreed and meeting.by != YOU:
-        return ["Haan, theek hai", "Aaj 9 baje, Deccan bus stop"]
+        return ["Haan, theek hai", f"Aaj 9 baje, {meet[YOU]}"]
     if link.receiver == YOU:
         return ["Mil gaya!", "Fit nahi aa raha, 14 saal ka chahiye", "Phata hua hai"]
     return ["Kahan tak pahuncha?"]
@@ -119,6 +119,8 @@ def demo_view(town: Town) -> dict:
     ]
     return {
         "id": town.id.removeprefix("try-"),
+        "city": town.id.split("-")[1],
+        "cities": {key: city.name for key, city in demo.CITIES.items()},
         "now": town.now.isoformat(),
         "cold": book.cold_night,
         "you": YOU,

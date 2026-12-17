@@ -1,4 +1,5 @@
 import json
+import re
 
 import pytest
 from factory import person, story
@@ -8,7 +9,8 @@ from test_book import NOW, book, started
 from silsila.agent import answer, pass_time
 from silsila.book import NORMAL
 from silsila.domain import SIZES
-from silsila.words import TEXTS, language_of, put, say
+from silsila.more_words import MEANS, MORE
+from silsila.words import BUTTONS, LANGUAGES, TEXTS, language_of, put, say
 
 ZOYA = person("zoya", needs="10", gives="8", at=(0.005, 0))
 YUSUF = person("yusuf", needs="10", gives="8", at=(0.006, 0))
@@ -35,14 +37,14 @@ def test_the_next_model_takes_over_if_the_first_is_down():
     b, _ = started()
     down, _ = brain(ConnectionError("down"), name="first")
     up, _ = brain([("agree", {})], "Shukriya!", name="second")
-    assert answer(b, "riya", "haan", NOW, models=[down, up]).by == "second"
+    assert answer(b, "riya", "haan ji, de dungi", NOW, models=[down, up]).by == "second"
 
 
 def test_a_model_that_fails_after_acting_is_not_replaced():
     b, _ = started()
     half, _ = brain([("agree", {})], ConnectionError("down"), name="first")
     never, spy = brain("should not run", name="second")
-    reply = answer(b, "riya", "haan theek hai", NOW, models=[half, never])
+    reply = answer(b, "riya", "haan ji, de dungi", NOW, models=[half, never])
     assert reply.text == say("agreed", "hinglish") and spy.seen == []
 
 
@@ -81,7 +83,7 @@ def test_the_model_never_sees_anybody_elses_details():
 def test_a_child_outside_is_confirmed_by_whoever_reported_them():
     b, _ = started([*story(), person("asha")], guddi="asha")
     model, spy = brain([("agree", {})], "Shukriya")
-    answer(b, "asha", "haan", NOW, models=[model])
+    answer(b, "asha", "haan ji, main wahan milungi", NOW, models=[model])
     assert "Open question" in spy.seen[0]["system"]
     assert (3, "guddi") in b.runs["chain-1"].said_yes
 
@@ -96,7 +98,7 @@ def test_the_mender_compares_and_chooses():
         "ok",
         "Koi baat nahi",
     )
-    reply = answer(b, "kabir", "nahi", NOW, models=[listener])
+    reply = answer(b, "kabir", "nahi ho payega", NOW, models=[listener])
     assert "yusuf" in b.runs["chain-1"].people
     assert b.events[-1].kind == "why" and "steadier" in b.events[-1].note
     assert [s.tool for s in reply.steps] == ["decline", "look_closer", "choose_repair"]
@@ -139,7 +141,7 @@ def test_leaving_removes_the_details():
 
 
 def test_every_message_has_words_in_every_language():
-    for language in ("hi", "hinglish", "en"):
+    for language in LANGUAGES:
         people = [*story(), person("asha"), ZOYA]
         b, out = started(people, guddi="asha")
         for m in b.members.values():
@@ -158,7 +160,8 @@ def test_every_message_has_words_in_every_language():
 
 @pytest.mark.parametrize(
     "text,expected",
-    [("मेरे पास कंबल है", "hi"), ("mere paas kambal hai", "hinglish"), ("I have a spare blanket", "en"), ("ok", "hi")],
+    [("मेरे पास कंबल है", "hi"), ("mere paas kambal hai", "hinglish"), ("I have a spare blanket", "en"), ("ok", "hi"),
+     ("माझ्याकडे एक ब्लँकेट आहे", "mr"), ("ਮੇਰੇ ਕੋਲ ਕੰਬਲ ਹੈ", "pa"), ("আমার একটা কম্বল আছে", "bn"), ("મારી પાસે શાલ છે", "gu")],
 )
 def test_language(text, expected):
     assert language_of(text, "hi") == expected
@@ -169,3 +172,62 @@ def test_sizes_are_listed_for_the_model():
     model, spy = brain("Namaste!")
     answer(b, "asha", "hello there friend", NOW, models=[model])
     assert all(size in spy.seen[0]["system"] for size in SIZES)
+
+
+def test_the_other_languages_say_the_same_things():
+    blanks = lambda text: set(re.findall(r"{(\w+)}", text)) - {"subject", "subject_hi", "subject_hg", "subject_en"}  # noqa: E731
+    for language, words in MORE.items():
+        assert set(words["texts"]) == {*TEXTS, "saved"}, language
+        for key, texts in TEXTS.items():
+            assert blanks(words["texts"][key]) == blanks(texts[0]), (language, key)
+    assert all(len(choices) == len(LANGUAGES) for choices in BUTTONS.values())
+
+
+@pytest.mark.parametrize("which", range(len(LANGUAGES)))
+def test_every_button_works_without_a_model(which):
+    (yes, no), (got_it, _) = BUTTONS["yes_no"][which], BUTTONS["got_it"][which]
+    never, spy = brain("should not run")
+    b, _ = started()
+    for pid in ("aarav", "riya"):
+        answer(b, pid, yes, NOW, models=[never])
+    answer(b, "riya", got_it, NOW, models=[never])
+    assert b.runs["chain-1"].done == 1
+    answer(b, "meena", no, NOW, models=[])
+    assert "meena" not in b.runs["chain-1"].people and spy.seen == []
+    assert which < 3 or {yes, no, got_it} <= set(MEANS)
+
+
+def test_outgrown_clothes_are_a_need_and_then_an_offer():
+    b = book([person("asha")])
+    model, spy = brain([("save_outgrown", {"kind": "sweater", "size_now": "12"})], "Purana kis size ka hai?")
+    answer(b, "asha", "beti ka sweater chhota ho gaya, 12 saal ki hai", NOW, models=[model])
+    assert b.members["asha"].person.need.size == "12" and b.members["asha"].person.passes_on is None
+    model, spy = brain([("save_offer", {"kind": "sweater", "size": "10"})], "Likh liya")
+    answer(b, "asha", "10 ka", NOW, models=[model])
+    assert "You asked for the size of the sweater" in spy.seen[0]["system"]
+    assert b.members["asha"].person.passes_on.size == "10" and not b.unfinished
+
+
+def test_a_model_that_only_claims_to_have_saved_is_caught():
+    b = book([person("asha")])
+    talker, _ = brain("I have noted your size 12 sweater.")
+    reply = answer(b, "asha", "beti ka sweater chhota ho gaya, 12 saal ki hai", NOW, models=[talker])
+    assert b.members["asha"].person.need.size == "12" and reply.text == say("ask_old_size", "hinglish")
+    talker, _ = brain("Theek hai, note kar liya.")
+    answer(b, "asha", "10 size ka hai", NOW, models=[talker])
+    assert b.members["asha"].person.passes_on.size == "10"
+    talker, _ = brain("Kaunsa size?")
+    assert answer(b, "asha", "ek jacket dena hai", NOW, models=[talker]).text == "Kaunsa size?", "a fair question stands"
+
+
+def test_a_bus_stop_is_not_a_goodbye():
+    b = book([person("asha")])
+    answer(b, "asha", "main bus stop par hoon", NOW, models=[])
+    assert not b.members["asha"].stopped
+
+
+def test_a_need_from_outgrown_clothes_still_asks_for_the_old_size():
+    b = book([person("asha")])
+    model, _ = brain([("save_need", {"kind": "sweater", "size": "12"})], "Purana kis size ka hai?")
+    answer(b, "asha", "beti ka sweater chhota ho gaya, 12 saal ki hai", NOW, models=[model])
+    assert b.members["asha"].person.need.size == "12" and b.unfinished["asha"][0] == "offer"

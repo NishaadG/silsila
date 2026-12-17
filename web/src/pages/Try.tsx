@@ -30,14 +30,17 @@ export function Try() {
     }
   }, [])
 
-  const begin = useCallback(() => {
-    setChosen('riya')
-    return act(api.start)
-  }, [act])
+  const begin = useCallback(
+    (city?: string) => {
+      setChosen('riya')
+      return act(() => api.start(city))
+    },
+    [act],
+  )
 
   useEffect(() => {
     const before = sessionStorage.getItem(KEEP)
-    act(() => (before ? api.look(before).catch(api.start) : api.start()))
+    act(() => (before ? api.look(before).catch(() => api.start()) : api.start()))
   }, [act])
 
   // The neighbours answer one at a time, slowly enough to follow.
@@ -51,7 +54,7 @@ export function Try() {
     return (
       <main className="try">
         <p className="loading" role="status">{problem || 'Hanging up the line…'}</p>
-        {problem && <button className="button" onClick={begin}>Try again</button>}
+        {problem && <button className="button" onClick={() => begin()}>Try again</button>}
       </main>
     )
 
@@ -64,7 +67,11 @@ export function Try() {
     <main className="try">
       <div className="evening">
         <p>
-          <strong>{clock(town.now)}</strong> in an invented neighbourhood in Pune{town.cold ? ', on a dangerously cold night' : ''}
+          <strong>{clock(town.now)}</strong> among invented neighbours in{' '}
+          <select aria-label="City" value={town.city} disabled={busy} onChange={(e) => begin(e.target.value)}>
+            {Object.entries(town.cities).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+          {town.cold ? ', on a dangerously cold night' : ''}
         </p>
         <div className="controls">
           <button className="button small" disabled={busy || !chain || chain.finished} onClick={() => act(() => api.wait(town.id, 60))}>
@@ -73,7 +80,7 @@ export function Try() {
           <button className="button small" disabled={busy || town.cold} onClick={() => act(() => api.cold(town.id))}>
             {town.cold ? 'Cold night is on' : 'Make it a cold night'}
           </button>
-          <button className="button small" disabled={busy} onClick={begin}>Start again</button>
+          <button className="button small" disabled={busy} onClick={() => begin(town.city)}>Start again</button>
         </div>
       </div>
 

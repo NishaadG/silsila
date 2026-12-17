@@ -19,7 +19,7 @@ from silsila.town import Town
 HERE = Path(__file__).parent
 NOW = datetime(2026, 12, 19, 20, 0)
 SAME = {  # what the keyword reader calls the same actions
-    "offer_saved": "save_offer", "need_saved": "save_need", "agreed": "agree", "noted": "decline",
+    "save_outgrown": "save_need", "offer_saved": "save_offer", "need_saved": "save_need", "agreed": "agree", "noted": "decline",
     "received": "got_it", "left": "stop_messages", "meeting_suggested": "suggest_meeting", "meeting_agreed": "agree",
 }  # fmt: skip
 

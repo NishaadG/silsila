@@ -32,6 +32,8 @@ export type Ruling = { action: string; allowed: boolean; by: 'agent' | 'person';
 
 export type Town = {
   id: string
+  city: string
+  cities: Record<string, string>
   now: string
   cold: boolean
   you: string

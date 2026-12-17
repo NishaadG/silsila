@@ -7,12 +7,12 @@ const who = (id: string, name: string, area: string, outside = false): Person =>
 })
 
 export const STORY_PEOPLE = [
-  who('aarav', 'Aarav', 'Model Colony'),
-  who('riya', 'Riya', 'Deccan'),
-  who('kabir', 'Kabir', 'Shivajinagar'),
-  who('zoya', 'Zoya', 'Camp'),
-  who('meena', 'Meena', 'Kasba Peth'),
-  who('child', 'A child', 'Shivajinagar station', true),
+  who('aarav', 'Aarav', 'Patel Nagar'),
+  who('riya', 'Riya', 'Karol Bagh'),
+  who('kabir', 'Kabir', 'Paharganj'),
+  who('zoya', 'Zoya', 'Jama Masjid'),
+  who('meena', 'Meena', 'Daryaganj'),
+  who('child', 'A child', 'New Delhi station', true),
 ]
 
 const GIVES: Record<string, [string, string]> = {

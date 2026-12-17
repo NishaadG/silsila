@@ -22,7 +22,7 @@ async function call(path: string, body?: unknown, method = 'POST'): Promise<Town
 }
 
 export const api = {
-  start: () => call(''),
+  start: (city?: string) => call('', city ? { city } : undefined),
   look: (id: string) => call(`/${id}`, undefined, 'GET'),
   say: (id: string, text: string) => call(`/${id}/say`, { text }),
   step: (id: string) => call(`/${id}/step`),

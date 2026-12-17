@@ -1,4 +1,4 @@
-"""The "Try it" neighbourhood: invented people in Pune. The visitor is Riya's parent.
+"""The "Try it" neighbourhood: invented people in a city the visitor picks. The visitor is Riya's parent.
 
 The neighbours answer by themselves, one step at a time, using the same desk as everybody
 else. Nothing here is special-cased in the engine.
@@ -6,7 +6,9 @@ else. Nothing here is special-cased in the engine.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta
+from math import cos, radians
 
 from .agent import Brain, Mender, Reply, Step, brains, say_outcome
 from .book import Member
@@ -20,31 +22,95 @@ START = datetime(2026, 12, 19, 19, 30)
 TURN_LIMIT = 60
 WARM = frozenset({Kind.SWEATER, Kind.JACKET})
 
-# id, name, area, lat, lon, needs, gives, what they give, priority, handovers done before
+# id, name, km east and north of the middle, needs, gives, what they give, priority, handovers done before
 CAST = [
-    ("aarav", "Aarav", "Model Colony", 18.5292, 73.8412, None, "12", Kind.JACKET, Priority.STANDARD, 2),
-    ("riya", "Riya", "Deccan", 18.5167, 73.8411, None, None, None, Priority.STANDARD, 0),
-    ("kabir", "Kabir", "Shivajinagar", 18.5314, 73.8480, "10", "8", Kind.SWEATER, Priority.VULNERABLE, 1),
-    ("meena", "Meena", "Kasba Peth", 18.5209, 73.8577, "8", "6", Kind.SWEATER, Priority.VULNERABLE, 0),
-    ("zoya", "Zoya", "Camp", 18.5122, 73.8790, "10", "8", Kind.JACKET, Priority.VULNERABLE, 0),
-    ("yusuf", "Yusuf", "Bhawani Peth", 18.5098, 73.8672, "8", "6", Kind.SWEATER, Priority.VULNERABLE, 3),
-    ("sana", "Sana", "Sadashiv Peth", 18.5105, 73.8475, "8", None, None, Priority.VULNERABLE, 0),
-    ("dev", "Dev", "Erandwane", 18.5089, 73.8330, "6", None, None, Priority.VULNERABLE, 0),
-    ("asha", "Asha", "Shivajinagar", 18.5330, 73.8500, None, None, None, Priority.STANDARD, 5),
+    ("aarav", "Aarav", -0.7, 1.2, None, "12", Kind.JACKET, Priority.STANDARD, 2),
+    ("riya", "Riya", -0.7, -0.2, None, None, None, Priority.STANDARD, 0),
+    ("kabir", "Kabir", 0.0, 1.5, "10", "8", Kind.SWEATER, Priority.VULNERABLE, 1),
+    ("meena", "Meena", 1.0, 0.3, "8", "6", Kind.SWEATER, Priority.VULNERABLE, 0),
+    ("zoya", "Zoya", 3.3, -0.7, "10", "8", Kind.JACKET, Priority.VULNERABLE, 0),
+    ("yusuf", "Yusuf", 2.0, -0.9, "8", "6", Kind.SWEATER, Priority.VULNERABLE, 3),
+    ("sana", "Sana", -0.1, -0.8, "8", None, None, Priority.VULNERABLE, 0),
+    ("dev", "Dev", -1.6, -1.0, "6", None, None, Priority.VULNERABLE, 0),
+    ("asha", "Asha", 0.2, 1.7, None, None, None, Priority.STANDARD, 5),
 ]
-OUTSIDE = ("child", "A child", "Shivajinagar station", 18.5321, 73.8497, "6")
+OUTSIDE = ("child", "A child", 0.2, 1.6, "6")
 
 
-def new_town(town_id: str) -> Town:
-    town = Town(town_id, now=START, you=YOU)
-    for pid, name, area, lat, lon, needs, gives, kind, priority, done in CAST:
+@dataclass(frozen=True)
+class City:
+    """Real area names for invented people. Where exactly they live is made up."""
+
+    name: str
+    middle: tuple[float, float]
+    areas: dict[str, str]
+    meet: dict[str, str]  # where each person likes to meet
+
+
+IDS = [c[0] for c in CAST]
+
+
+def _city(name: str, lat: float, lon: float, areas: str, station: str, meet: str) -> City:
+    named = dict(zip(IDS, areas.split(", "), strict=True)) | {"child": station}
+    places = dict(zip(IDS[1:8], meet.split(", "), strict=True)) | {"child": f"{station} gate 1"}
+    return City(name, (lat, lon), named, places)
+
+
+CITIES = {
+    "delhi": _city(
+        "Delhi", 28.6450, 77.2010,
+        "Patel Nagar, Karol Bagh, Paharganj, Daryaganj, Jama Masjid, Chandni Chowk, Rajinder Nagar, Jhandewalan, Paharganj",
+        "New Delhi station",
+        "Karol Bagh metro, Paharganj main bazaar, Delhi Gate metro, Jama Masjid metro, Chandni Chowk metro, Rajinder Place metro, Jhandewalan metro",
+    ),
+    "lucknow": _city(
+        "Lucknow", 26.8500, 80.9300,
+        "Alambagh, Hazratganj, Charbagh, Aminabad, Chowk, Kaiserbagh, Lalbagh, Husainganj, Charbagh",
+        "Charbagh station",
+        "Hazratganj metro, Charbagh bus stand, Aminabad market, Chowk crossing, Kaiserbagh bus stand, Lalbagh crossing, Husainganj metro",
+    ),
+    "amritsar": _city(
+        "Amritsar", 31.6330, 74.8723,
+        "Ranjit Avenue, Lawrence Road, Putligarh, Hall Bazaar, Sultanwind, Katra Ahluwalia, Mall Road, Chheharta, Putligarh",
+        "Amritsar Junction",
+        "Lawrence Road market, Putligarh chowk, Hall Gate, Sultanwind Gate, Town Hall, Mall Road crossing, Chheharta chowk",
+    ),
+    "ranchi": _city(
+        "Ranchi", 23.3600, 85.3250,
+        "Harmu, Lalpur, Doranda, Upper Bazaar, Kanke Road, Hindpiri, Kokar, Bariatu, Doranda",
+        "Ranchi Junction",
+        "Lalpur chowk, Doranda market, Upper Bazaar gate, Kanke Road crossing, Firayalal chowk, Kokar chowk, Bariatu crossing",
+    ),
+    "pune": _city(
+        "Pune", 18.5185, 73.8480,
+        "Model Colony, Deccan, Shivajinagar, Kasba Peth, Camp, Bhawani Peth, Sadashiv Peth, Erandwane, Shivajinagar",
+        "Shivajinagar station",
+        "Garware bridge, Balgandharva chowk, Kasba Ganpati, MG Road corner, Bhawani Mata chowk, SP College gate, Nal Stop",
+    ),
+}  # fmt: skip
+
+
+def city_of(town: Town) -> City:
+    """Saved in the town's ID: try-delhi-1f3a..."""
+    return CITIES[town.id.split("-")[1]]
+
+
+def new_town(name: str, city: str = "delhi") -> Town:
+    town = Town(f"try-{city}-{name}", now=START, you=YOU)
+    lat, lon = CITIES[city].middle
+
+    def at(east: float, north: float) -> tuple[float, float]:
+        return round(lat + north / 111.2, 5), round(lon + east / (111.2 * cos(radians(lat))), 5)
+
+    areas = CITIES[city].areas
+    for pid, name_, east, north, needs, gives, kind, priority, done in CAST:
         item = Item(f"{pid}-{kind}", kind, gives) if gives else None
         need = Need(WARM, needs) if needs else None
-        person = Person(pid, name, lat, lon, need=need, passes_on=item, priority=priority, completed=done)
-        town.book.save(Member(person, area, "hinglish"))
-    pid, name, area, lat, lon, size = OUTSIDE
-    child = Person(pid, name, lat, lon, need=Need(WARM, size), priority=Priority.OUTSIDE)
-    town.book.save(Member(child, area, "hinglish", contact="asha"))
+        person = Person(pid, name_, *at(east, north), need=need, passes_on=item, priority=priority, completed=done)
+        town.book.save(Member(person, areas[pid], "hinglish"))
+    pid, name_, east, north, size = OUTSIDE
+    child = Person(pid, name_, *at(east, north), need=Need(WARM, size), priority=Priority.OUTSIDE)
+    town.book.save(Member(child, areas[pid], "hinglish", contact="asha"))
     return town
 
 
@@ -79,7 +145,7 @@ def _next(town: Town) -> tuple[str, str, str] | None:
         meeting = book.meetings.get((run.id, link.receiver))
         if meeting is None:
             if giver != YOU:
-                return giver, f"aaj {_clock(town, 40)}, {MEET.get(link.receiver, 'chowk')}", "suggest"
+                return giver, f"aaj {_clock(town, 40)}, {city_of(town).meet.get(link.receiver, 'chowk')}", "suggest"
         elif not meeting.agreed:
             other = receiver if meeting.by == link.giver else giver
             if other != YOU:
@@ -87,13 +153,6 @@ def _next(town: Town) -> tuple[str, str, str] | None:
         elif receiver != YOU:
             return receiver, "Mil gaya!", "received"
     return None
-
-
-MEET = {
-    "riya": "Garware bridge bus stop", "kabir": "Balgandharva chowk", "meena": "Kasba Ganpati",
-    "zoya": "MG Road corner", "yusuf": "Bhawani Mata chowk", "sana": "SP College gate",
-    "dev": "Nal Stop", "child": "Shivajinagar station gate 2",
-}  # fmt: skip
 
 
 def _clock(town: Town, minutes: int) -> str:

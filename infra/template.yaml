@@ -105,6 +105,7 @@ Resources:
       Environment:
         Variables: { QUEUE: !Ref Incoming }
       Policies:
+        - DynamoDBReadPolicy: { TableName: !Ref Table }
         - SQSSendMessagePolicy: { QueueName: !GetAtt Incoming.QueueName }
         - !Ref ReadSecrets
       Events:
@@ -130,10 +131,13 @@ Resources:
             - Effect: Allow
               Action: [transcribe:StartTranscriptionJob, transcribe:GetTranscriptionJob]
               Resource: "*"
+            - Effect: Allow
+              Action: geo-places:ReverseGeocode
+              Resource: !Sub arn:${AWS::Partition}:geo-places:${AWS::Region}::provider/default
       Events:
         Queue:
           Type: SQS
-          Properties: { Queue: !GetAtt Incoming.Arn, BatchSize: 1 }
+          Properties: { Queue: !GetAtt Incoming.Arn, BatchSize: 1, ScalingConfig: { MaximumConcurrency: 5 } }
 
   Sender:
     Type: AWS::Serverless::Function
@@ -179,12 +183,57 @@ Resources:
         - DynamoDBCrudPolicy: { TableName: !Ref Table }
         - !Ref ReadSecrets
         - !Ref WatchChains
+
+  Towns:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: silsila.lambdas.towns
+      Policies:
+        - DynamoDBReadPolicy: { TableName: !Ref Table }
+        - !Ref ReadSecrets
+
+  # Every evening, every town looks at its own weather. One that fails does not hold up the rest.
+  ColdNights:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Tracing: { Enabled: true }
+      Policies:
+        - LambdaInvokePolicy: { FunctionName: !Ref Towns }
+        - LambdaInvokePolicy: { FunctionName: !Ref Evening }
       Events:
         BeforeDark:
           Type: ScheduleV2
           Properties:
             ScheduleExpression: cron(30 17 * * ? *)
             ScheduleExpressionTimezone: Asia/Kolkata
+      Definition:
+        StartAt: ListTowns
+        States:
+          ListTowns:
+            Type: Task
+            Resource: !GetAtt Towns.Arn
+            Next: EachTown
+          EachTown:
+            Type: Map
+            MaxConcurrency: 4
+            End: true
+            ItemProcessor:
+              StartAt: CheckTonight
+              States:
+                CheckTonight:
+                  Type: Task
+                  Resource: !GetAtt Evening.Arn
+                  Retry:
+                    - ErrorEquals: [States.ALL]
+                      IntervalSeconds: 20
+                      BackoffRate: 2
+                      MaxAttempts: 3
+                  Catch:
+                    - { ErrorEquals: [States.ALL], Next: LeaveIt }
+                  End: true
+                LeaveIt:
+                  Type: Pass
+                  End: true
 
   # One run per chain. It sleeps between looks, so an idle chain costs nothing.
   Chain:

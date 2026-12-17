@@ -13,7 +13,7 @@ from .agent import Brain
 from .book import Member
 from .desk import Desk
 from .domain import Person
-from .places import area_of
+from .more_words import MORE
 from .run import RuleBroken
 from .town import Line, Sent, Town
 from .words import BUTTONS, kind_word, say
@@ -25,10 +25,12 @@ HELLO = (
     "kisi aur ka aapke.\n\nPehle apni location bhej do, taaki paas ke log dhoondh sakun. Doosron ko sirf aapka naam aur "
     "ilaaka dikhta hai. Band karna ho toh kabhi bhi \"stop\" likho."
 )
+ABROAD = "Abhi Silsila sirf India mein chalta hai. Silsila only works in India for now."
 SAVED = {
     "hi": "{area} लिख लिया। आपके पास देने को क्या है, या क्या चाहिए? बोलकर भी भेज सकते हैं।",
     "hinglish": "{area} note kar liya. Aapke paas dene ko kya hai, ya kya chahiye? Voice note bhi chalega.",
     "en": "Noted, {area}. What do you have to give, or what do you need? A voice note is fine too.",
+    **{language: words["texts"]["saved"] for language, words in MORE.items()},
 }
 
 
@@ -42,6 +44,7 @@ class Incoming:
     text: str = ""
     voice: str | None = None
     at: tuple[float, float] | None = None
+    area: str = ""  # the rough area of `at`, or empty if it is outside India
 
     @classmethod
     def read(cls, update: dict) -> Incoming | None:
@@ -69,6 +72,8 @@ def handle(town: Town, said: Incoming, now: datetime, models: list[Brain] | None
         return [Sent(said.chat, HELLO, BUTTONS["location"][1])]
     if said.text.startswith("/stop"):
         return town.hear(said.chat, "stop", now, [])
+    if said.at and not said.area:
+        return [Sent(said.chat, ABROAD)]
     if said.at:
         return _located(town, said, member, now)
     if not said.text.strip():
@@ -80,7 +85,7 @@ def handle(town: Town, said: Incoming, now: datetime, models: list[Brain] | None
 
 def _located(town: Town, said: Incoming, member: Member | None, now: datetime) -> list[Sent]:
     lat, lon = said.at
-    area = area_of(lat, lon)
+    area = said.area
     started = town.book.unfinished.get(said.chat)
     if member and not member.stopped and started and started[0] == "outside":
         # They were telling us about somebody else, so this is where that person is.

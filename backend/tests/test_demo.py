@@ -97,3 +97,14 @@ def test_any_order_of_clicks_is_safe(seed):
 )
 def test_reading_a_time_and_place(text, expected):
     assert find_meeting(text) == expected
+
+
+@pytest.mark.parametrize("city", demo.CITIES)
+def test_the_story_works_in_every_city(city):
+    town = demo.new_town("t", city)
+    demo.talk(town, "Beti ka sweater chhota ho gaya, ab 12 saal ki hai", [])
+    demo.talk(town, "10 size", [])
+    run = next(iter(town.book.runs.values()))
+    assert run.people == ("aarav", "riya", "kabir", "meena", "child")
+    assert demo.city_of(town).name == demo.CITIES[city].name
+    assert set(demo.CITIES[city].areas) == set(town.book.members)

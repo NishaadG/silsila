@@ -139,6 +139,8 @@ th small { display: block; font-weight: 400; color: var(--bark-soft); }
 .evening { display: flex; flex-wrap: wrap; gap: 10px 24px; justify-content: space-between; align-items: center; padding: 4px var(--side) 14px; }
 .evening > p { color: var(--wool-soft); }
 .evening strong { color: var(--wool); }
+.evening select { font: inherit; font-weight: 600; color: var(--wool); background: transparent; border: 0; border-bottom: 2px solid var(--madder); padding: 2px 4px; cursor: pointer; }
+.evening option { color: var(--bark); background: var(--wool); }
 .controls { display: flex; flex-wrap: wrap; gap: 8px; }
 .empty-line { min-height: 300px; display: grid; place-items: center; padding: 18px var(--side); }
 .empty-line p { font-family: 'Rozha One', serif; font-size: clamp(1.5rem, 3vw, 2.3rem); line-height: 1.25; max-width: 24em; text-align: center; text-wrap: balance; }

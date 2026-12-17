@@ -1,24 +1,49 @@
-"""Rough area names, so nobody is shown anybody's exact location."""
+"""Where somebody is, from Amazon Location. Gives a district to look in and a rough area to show.
+
+Each district of India is its own town: its own people, chains and weather check. Others only
+ever see the rough area, never the point on the map.
+"""
 
 from __future__ import annotations
 
-from .domain import Person, distance_km
+import re
+from dataclasses import dataclass
+from functools import lru_cache
 
-AREAS = {
-    "Shivajinagar": (18.5314, 73.8446), "Deccan": (18.5167, 73.8411), "Kothrud": (18.5074, 73.8077),
-    "Karve Nagar": (18.4898, 73.8200), "Warje": (18.4827, 73.8016), "Sinhagad Road": (18.4780, 73.8230),
-    "Swargate": (18.5018, 73.8636), "Katraj": (18.4575, 73.8677), "Bibwewadi": (18.4710, 73.8640),
-    "Kasba Peth": (18.5209, 73.8577), "Sadashiv Peth": (18.5105, 73.8475), "Camp": (18.5122, 73.8790),
-    "Pune Station": (18.5289, 73.8744), "Koregaon Park": (18.5362, 73.8940), "Yerawada": (18.5520, 73.8830),
-    "Viman Nagar": (18.5679, 73.9143), "Kharadi": (18.5515, 73.9348), "Hadapsar": (18.5089, 73.9260),
-    "Kondhwa": (18.4770, 73.8907), "Aundh": (18.5590, 73.8078), "Baner": (18.5590, 73.7868),
-    "Pashan": (18.5410, 73.7930), "Hinjawadi": (18.5913, 73.7389), "Wakad": (18.5987, 73.7688),
-    "Pimpri": (18.6279, 73.8009), "Chinchwad": (18.6476, 73.7848), "Nigdi": (18.6510, 73.7700),
-    "Akurdi": (18.6480, 73.7650), "Ravet": (18.6500, 73.7450), "Bhosari": (18.6298, 73.8476),
-}  # fmt: skip
+# Cities cut into many small districts, where a neighbour is often across the line.
+WHOLE = {"DL": "Delhi", ("MH", "Mumbai"): "Mumbai", ("MH", "Mumbai Suburban"): "Mumbai"}
 
 
-def area_of(lat: float, lon: float) -> str:
-    here = Person("here", "", lat, lon)
-    name, km = min(((n, distance_km(here, Person("there", "", *at))) for n, at in AREAS.items()), key=lambda x: x[1])
-    return name if km <= 5 else "your area"
+@dataclass(frozen=True)
+class Place:
+    town: str  # "up-lucknow", or empty outside India
+    name: str = ""
+    area: str = ""
+
+
+ABROAD = Place("")
+
+
+def look_up(lat: float, lon: float) -> Place:
+    import boto3
+
+    found = _client(boto3).reverse_geocode(
+        QueryPosition=[lon, lat], Language="en", MaxResults=1, IntendedUse="Storage"
+    )["ResultItems"]
+    return read(found[0]["Address"]) if found else ABROAD
+
+
+@lru_cache(maxsize=1)
+def _client(boto3):
+    return boto3.client("geo-places")
+
+
+def read(address: dict) -> Place:
+    if address.get("Country", {}).get("Code2") != "IN":
+        return ABROAD
+    state = address.get("Region", {}).get("Code") or "in"
+    city = address.get("Locality", "")
+    district = address.get("SubRegion", {}).get("Name") or city or address["Region"]["Name"]
+    name = WHOLE.get(state) or WHOLE.get((state, district)) or district
+    slug = re.sub(r"[^a-z0-9]+", "-", f"{state}-{name}".lower()).strip("-")
+    return Place(slug[:50], name, (address.get("District") or city or name)[:40])

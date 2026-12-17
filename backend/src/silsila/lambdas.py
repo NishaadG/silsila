@@ -3,7 +3,7 @@
   Telegram -> web -> queue (in order, once) -> worker -> table, in one transaction
   table stream -> sender -> Telegram
   one Step Functions run per chain: wait, check, wait, check, until the chain is over
-  every evening: is it dangerously cold tonight?
+  every evening: for every town, is it dangerously cold tonight?
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import hmac
 import json
 import logging
 import os
+from dataclasses import replace
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -20,7 +21,7 @@ import boto3
 log = logging.getLogger()
 log.setLevel(logging.INFO)
 INDIA = ZoneInfo("Asia/Kolkata")
-TOWN = os.environ.get("TOWN", "pune")
+LOBBY = "lobby"  # for people who have not said where they are
 
 
 def _load_secrets() -> None:
@@ -37,7 +38,7 @@ _load_secrets()
 
 from mangum import Mangum  # noqa: E402
 
-from . import telegram, voice, weather  # noqa: E402
+from . import places, telegram, voice, weather  # noqa: E402
 from .app import app, store  # noqa: E402
 from .store import Missing  # noqa: E402
 from .town import Sent, Town  # noqa: E402
@@ -56,26 +57,18 @@ def webhook(event: dict, _context) -> dict:
     if not expected or not hmac.compare_digest(given, expected):
         return {"statusCode": 403}
     update = json.loads(event["body"])
-    if telegram.Incoming.read(update):
+    if said := telegram.Incoming.read(update):
         boto3.client("sqs").send_message(
             QueueUrl=os.environ["QUEUE"],
             MessageBody=json.dumps(update),
-            MessageGroupId=TOWN,  # one neighbourhood is handled in order
+            MessageGroupId=store.home(said.chat) or LOBBY,  # one town is handled in order
             MessageDeduplicationId=str(update["update_id"]),
         )
     return {"statusCode": 200}
 
 
-def _town() -> None:
-    try:
-        store.get(TOWN)
-    except Missing:
-        store.add(Town(TOWN))
-
-
 def worker(event: dict, _context) -> None:
     bot = telegram.from_environment()
-    _town()
     for record in event["Records"]:
         said = telegram.Incoming.read(json.loads(record["body"]))
         try:
@@ -84,10 +77,53 @@ def worker(event: dict, _context) -> None:
             log.info("could not show typing")
         if said.voice:
             words = voice.transcribe(bot.voice(said.voice)) or ""
-            said = telegram.Incoming(said.id, said.chat, said.name, words[:1000])
-        town = store.change(TOWN, lambda t, s=said: telegram.handle(t, s, now()), once=said.id)
+            said = replace(said, text=words[:1000], voice=None)
+        town = _deliver(said)
         if town:
             _watch(town)
+
+
+def _deliver(said: telegram.Incoming) -> Town | None:
+    """Hands a message to the right town. A location from a new district moves the person there."""
+    home = store.home(said.chat)
+    if said.at is None:
+        return _handle(home or LOBBY, said)
+    place = places.look_up(*said.at)
+    said = replace(said, area=place.area)
+    if not place.town or (home and home != place.town and _must_stay(home, said.chat)):
+        return _handle(home or LOBBY, said)
+    store.open(place.town, *said.at)
+    old = store.get(home).book.members.get(said.chat) if home and home != place.town else None
+    town = _handle(place.town, said, old)
+    if home != place.town:
+        store.move(said.chat, place.town)
+        if old:
+            store.change(home, lambda t: t.send(t.book.stop(said.chat, now()), now()), once=f"{said.id}-left")
+    return town
+
+
+def _must_stay(home: str, chat: str) -> bool:
+    """In the middle of a handover, or telling us where somebody else is."""
+    book = store.get(home).book
+    return bool(book.run_of(chat)) or book.unfinished.get(chat, ("",))[0] == "outside"
+
+
+def _handle(town_id: str, said: telegram.Incoming, arriving=None) -> Town | None:
+    def change(town: Town) -> list[Sent]:
+        if arriving and not arriving.stopped:
+            town.book.members.setdefault(said.chat, arriving)  # what they have and need comes along
+        return telegram.handle(town, said, now())
+
+    if town_id == LOBBY:
+        try:
+            store.get(LOBBY)
+        except Missing:
+            store.add(Town(LOBBY))
+    town = store.change(town_id, change, once=said.id)
+    member = town.book.members.get(said.chat) if town else None
+    if member and member.stopped:
+        store.move(said.chat, None)
+    return town
 
 
 def _watch(town: Town) -> None:
@@ -96,12 +132,15 @@ def _watch(town: Town) -> None:
     if not machine:
         return
     steps = boto3.client("stepfunctions")
+    began = {e.run: e.at for e in town.book.events if e.kind == "started"}
     for run in town.book.runs.values():
         if run.finished:
             continue
         try:
             steps.start_execution(
-                stateMachineArn=machine, name=f"{town.id}-{run.id}", input=json.dumps({"town": town.id, "chain": run.id})
+                stateMachineArn=machine,
+                name=f"{town.id}-{run.id}-{began.get(run.id, datetime.min):%y%m%d%H%M%S}",
+                input=json.dumps({"town": town.id, "chain": run.id}),
             )
         except steps.exceptions.ExecutionAlreadyExists:
             pass
@@ -135,16 +174,20 @@ def send(event: dict, _context) -> dict:
     return {"batchItemFailures": failed}
 
 
-def evening(_event: dict, _context) -> dict:
-    """Runs before dark. On a dangerously cold night, waits are shorter."""
-    _town()
-    lowest = weather.lowest_tonight(18.5204, 73.8567, now())
+def towns(_event: dict, _context) -> list[dict]:
+    """Every town somebody has written from. The evening run looks at each one."""
+    return store.towns()
+
+
+def evening(event: dict, _context) -> dict:
+    """Runs for one town before dark. On a dangerously cold night, waits are shorter."""
+    lowest = weather.lowest_tonight(event["lat"], event["lon"], now())
 
     def change(town: Town) -> list[Sent]:
         town.book.cold_night = lowest <= weather.COLD
         return town.look_for_chains(now())
 
-    town = store.change(TOWN, change)
+    town = store.change(event["town"], change)
     _watch(town)
-    log.info("lowest tonight %.1f, cold night %s", lowest, town.book.cold_night)
-    return {"lowest": lowest, "cold": town.book.cold_night}
+    log.info("%s: lowest tonight %.1f, cold night %s", town.id, lowest, town.book.cold_night)
+    return {"town": town.id, "lowest": lowest, "cold": town.book.cold_night}

@@ -1,4 +1,4 @@
-"""Every message Silsila sends, in Hindi, Hinglish and English.
+"""Every message Silsila sends. Hindi, Hinglish and English are here, the rest in more_words.py.
 
 Messages to the other people in a chain always come from here, never from the model. The
 model speaks only to the person who just wrote, so it cannot pass anybody's details on.
@@ -10,14 +10,16 @@ import re
 
 from .book import Book, Message
 from .domain import Link
+from .more_words import MEANS, MORE
 from .reader import AGE_WORDS
 
-LANGUAGES = ("hi", "hinglish", "en")
+LANGUAGES = ("hi", "hinglish", "en", *MORE)
 
 KINDS = {
     "hi": {"sweater": "स्वेटर", "jacket": "जैकेट", "shawl": "शॉल", "blanket": "कंबल"},
     "hinglish": {"sweater": "sweater", "jacket": "jacket", "shawl": "shawl", "blanket": "kambal"},
     "en": {"sweater": "sweater", "jacket": "jacket", "shawl": "shawl", "blanket": "blanket"},
+    **{language: words["kinds"] for language, words in MORE.items()},
 }
 
 # Hindi, Hinglish, English
@@ -189,10 +191,25 @@ HINGLISH = (
 )
 
 
+SCRIPTS = {"[\u0a00-\u0a7f]": "pa", "[\u0980-\u09ff]": "bn", "[\u0a80-\u0aff]": "gu"}
+MARATHI = set(
+    "आहे आहेत नाही मला पाहिजे आणि होय हवा हवं हवी हवे झालं झाला झाली झाले मिळालं मिळाला मिळाली माझ्या माझा माझं माझी "
+    "माझ्याकडे तुमच्या नको मुलगा मुलाला मुलीला मुलीचं मुलाचं शकतो शकते लहान जुनं जुना आम्हाला उद्या बसत".split()
+)
+HINDI = set("है हैं नहीं का की के को मुझे चाहिए मेरे मेरी मेरा और हाँ हां गया गई कल साल".split())
+
+
 def language_of(text: str, before: str = "hinglish") -> str:
     """The language somebody just wrote in. Short replies like "ok" keep the one before."""
+    for script, language in SCRIPTS.items():
+        if re.search(script, text):
+            return language
     if re.search(r"[\u0900-\u097f]", text):
-        return "hi"
+        # Hindi and Marathi share a script, so look for words only one of them has.
+        words = set(re.findall(r"[\u0900-\u097f]+", text))
+        if words & MARATHI:
+            return "mr"
+        return "mr" if before == "mr" and not words & HINDI else "hi"
     words = re.findall(r"[a-z']+", text.lower())
     hinglish = {"year", "years", "yrs", "yr", "yo"}
     if any(re.fullmatch(HINGLISH, w) and w not in hinglish for w in words):
@@ -201,7 +218,11 @@ def language_of(text: str, before: str = "hinglish") -> str:
 
 
 def say(key: str, language: str, **data) -> str:
-    text = TEXTS[key][LANGUAGES.index(language if language in LANGUAGES else "hinglish")].format(**data)
+    if language in MORE:
+        text = MORE[language]["texts"][key]
+    else:
+        text = TEXTS[key][LANGUAGES.index(language if language in LANGUAGES else "hinglish")]
+    text = text.format(**data)
     return text[0].upper() + text[1:]
 
 
@@ -211,6 +232,8 @@ def kind_word(kind: str, language: str) -> str:
 
 def _name(book: Book, pid: str, language: str) -> str:
     if book.members[pid].contact:
+        if language in MORE:
+            return MORE[language]["outside"]
         return ("बाहर सो रहे एक व्यक्ति", "bahar so rahe ek insaan", "someone outside")[LANGUAGES.index(language)]
     return book.members[pid].person.name
 
@@ -245,6 +268,7 @@ def put(book: Book, message: Message) -> str:
         "subject_hi": "उन्हें " if for_other else "",
         "subject_hg": "unko " if for_other else "",
         "subject_en": " them" if for_other else "",
+        "subject": MORE[lang]["them"] if for_other and lang in MORE else "",
     }
     if gets:
         words |= {"giver": _name(book, gets.giver, lang), "gets": kind_word(gets.item.kind, lang)}
@@ -259,14 +283,25 @@ def put(book: Book, message: Message) -> str:
 
 
 BUTTONS = {
-    "yes_no": (("हाँ", "नहीं"), ("Haan", "Nahi"), ("Yes", "No")),
-    "got_it": (("मिल गया", "फिट नहीं आ रहा"), ("Mil gaya", "Fit nahi aa raha"), ("Got it", "It doesn't fit")),
-    "location": (("लोकेशन भेजें",), ("Location bhejo",), ("Send location",)),
-}
+    "yes_no": (("हाँ", "नहीं"), ("Haan", "Nahi"), ("Yes", "No"), ("होय", "नाही"), ("ਹਾਂ", "ਨਹੀਂ"), ("হ্যাঁ", "না"), ("હા", "ના")),
+    "got_it": (
+        ("मिल गया", "फिट नहीं आ रहा"), ("Mil gaya", "Fit nahi aa raha"), ("Got it", "It doesn't fit"),
+        ("मिळालं", "बसत नाही"), ("ਮਿਲ ਗਿਆ", "ਫਿੱਟ ਨਹੀਂ ਆ ਰਿਹਾ"), ("পেয়ে গেছি", "মাপে হচ্ছে না"), ("મળી ગયું", "બરાબર નથી આવતું"),
+    ),
+    "location": (
+        ("लोकेशन भेजें",), ("Location bhejo",), ("Send location",),
+        ("लोकेशन पाठवा",), ("ਲੋਕੇਸ਼ਨ ਭੇਜੋ",), ("লোকেশন পাঠান",), ("લોકેશન મોકલો",),
+    ),
+}  # fmt: skip
 ASKS = {
     "join_chain": "yes_no", "reminder": "yes_no", "meeting_suggested": "yes_no",
     "meeting_agreed": "got_it", "someone_is_coming": "got_it", "did_it_arrive": "got_it",
 }  # fmt: skip
+
+
+def meaning(text: str) -> str:
+    """A button in any language, as the keyword reader knows it. Other text is left alone."""
+    return MEANS.get(text.strip(" !.।"), text)
 
 
 def buttons(book: Book, message: Message) -> tuple[str, ...]:
