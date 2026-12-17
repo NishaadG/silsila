@@ -76,6 +76,7 @@ class Break:
     item: Item | None
     lost: tuple[str, ...]
     unavailable: frozenset[str]
+    promised: frozenset[tuple[Link, str]] = frozenset()  # handovers people had already agreed to
 
 
 def start(run_id: str, chain: Chain) -> Run:
@@ -129,7 +130,8 @@ def _cut(run: Run, at: int, holder: str, item: Item | None, gone: frozenset[str]
         said_yes=frozenset((i, p) for i, p in run.said_yes if i < at),
     )
     lost = tuple(link.receiver for link in run.links[at:])
-    return Break(kept, at, holder, item, lost, gone)
+    promised = frozenset((run.links[i], p) for i, p in run.said_yes if i >= at)
+    return Break(kept, at, holder, item, lost, gone, promised)
 
 
 def repairs(
@@ -170,10 +172,15 @@ def repairs(
 
 
 def mend(broken: Break, repair: Repair | None) -> Run:
-    """Joins a repair on. With no repair, the chain simply ends where it snapped."""
+    """Joins a repair on. With no repair, the chain simply ends where it snapped.
+
+    Anyone whose handover is exactly the same as before does not have to say yes again.
+    """
     if repair is None:
         return broken.run
     first = repair.links[0]
     if first.giver != broken.holder or first.item != broken.item:
         raise RuleBroken("this repair does not start where the chain snapped")
-    return replace(broken.run, links=(*broken.run.links, *repair.links))
+    links = (*broken.run.links, *repair.links)
+    still = {(i, p) for i, link in enumerate(links) if i >= broken.at for old, p in broken.promised if old == link}
+    return replace(broken.run, links=links, said_yes=broken.run.said_yes | still)

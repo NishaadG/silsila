@@ -150,3 +150,19 @@ def test_random_evenings_always_settle(seed):
         open_people = [p for r in b.runs.values() if not r.finished for p in {r.current.giver, *r.waiting}]
         assert len(open_people) == len(set(open_people)), "someone is in two live chains"
     assert all(r.finished for r in b.runs.values()) and not b.open_breaks
+
+
+def test_a_repair_does_not_ask_again_about_handovers_that_did_not_change():
+    b, _ = started([*story(), person("zoya", needs="10", gives="8", at=(0.005, 0)), person("asha")], guddi="asha")
+    for pid in ("aarav", "riya", "kabir", "meena", "guddi"):
+        b.yes(pid, NOW)
+    b.trouble("kabir", Trouble.DECLINED, NOW)
+    messages = b.carry_on("chain-1", b.choices("chain-1")[0], NOW)
+    assert sorted(m.to for m in messages if m.kind == "join_chain") == ["meena", "riya", "zoya"]
+
+
+def test_a_giver_cannot_say_they_received_something():
+    b, _ = started()
+    b.yes("riya", NOW), b.yes("aarav", NOW)
+    with pytest.raises(RuleBroken, match="on its way"):
+        b.received("aarav", NOW)

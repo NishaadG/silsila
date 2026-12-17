@@ -25,14 +25,14 @@ KINDS = {
 TEXTS: dict[str, tuple[str, str, str]] = {
     # To the other people in a chain
     "join_gets_and_gives": (
-        "{giver} {gets} दे सकते हैं, जो {subject_hi} ठीक आएगा। वो मिलने के बाद आपका {gives} {next} को जाएगा। पहले आपका आएगा, फिर आप देंगे। ठीक है?",
-        "{giver} ke paas {gets} hai jo {subject_hg} fit aayega. Woh milne ke baad aapka {gives} {next} ko jaayega. Pehle aapka aayega, phir aap doge. Theek hai?",
-        "{giver} has a {gets} that fits {subject_en}. Once it reaches you, your {gives} goes to {next}. Yours arrives first, then you give. Is that okay?",
+        "{giver} {gets} दे सकते हैं, जो {subject_hi}ठीक आएगा। वो मिलने के बाद आपका {gives} {next} को जाएगा। पहले आपका आएगा, फिर आप देंगे। ठीक है?",
+        "{giver} ke paas {gets} hai jo {subject_hg}fit aayega. Woh milne ke baad aapka {gives} {next} ko jaayega. Pehle aapka aayega, phir aap doge. Theek hai?",
+        "{giver} has a {gets} that fits{subject_en}. Once it reaches you, your {gives} goes to {next}. Yours arrives first, then you give. Is that okay?",
     ),
     "join_gets": (
-        "{giver} {gets} दे सकते हैं, जो {subject_hi} ठीक आएगा। बदले में कुछ नहीं देना है। ठीक है?",
-        "{giver} ke paas {gets} hai jo {subject_hg} fit aayega. Badle mein kuch nahi dena. Theek hai?",
-        "{giver} has a {gets} that fits {subject_en}. There is nothing to give back. Is that okay?",
+        "{giver} {gets} दे सकते हैं, जो {subject_hi}ठीक आएगा। बदले में कुछ नहीं देना है। ठीक है?",
+        "{giver} ke paas {gets} hai jo {subject_hg}fit aayega. Badle mein kuch nahi dena. Theek hai?",
+        "{giver} has a {gets} that fits{subject_en}. There is nothing to give back. Is that okay?",
     ),
     "join_gives": (
         "आपका {gives} {next} को ठीक आएगा। उसके बाद {after} और लोगों तक गर्म कपड़े पहुँचेंगे। दे सकते हैं?",
@@ -233,9 +233,9 @@ def put(book: Book, message: Message) -> str:
     run = book.runs[d["run"]]
     for_other = d["about"] != message.to
     words = {
-        "subject_hi": "उन्हें" if for_other else "आपको",
-        "subject_hg": "unko" if for_other else "aapko",
-        "subject_en": "them" if for_other else "you",
+        "subject_hi": "उन्हें " if for_other else "",
+        "subject_hg": "unko " if for_other else "",
+        "subject_en": " them" if for_other else "",
     }
     if gets:
         words |= {"giver": _name(book, gets.giver, lang), "gets": kind_word(gets.item.kind, lang)}

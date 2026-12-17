@@ -71,6 +71,18 @@ def find_size(text: str) -> str | None:
     return None
 
 
+def find_meeting(message: str) -> tuple[str, str] | None:
+    """A time and a place, such as "kal 6 baje, Garware bridge". Both or nothing."""
+    text = re.sub(r"\s+", " ", message.translate(DIGITS)).strip(" .!?।")
+    day = r"(?:(?:aaj|kal|today|tomorrow|आज|कल)\s*)?(?:(?:shaam|subah|raat|evening|morning|शाम|सुबह|रात)\s*(?:ko|को)?\s*)?"
+    clock = r"(?:at\s*)?\d{1,2}(?:[:.]\d{2})?\s*(?:baje|bje|am|pm|o'?clock|बजे)"
+    found = re.match(rf"({day}{clock}(?:\s*(?:today|tomorrow))?)\s*(?:,|par|pe|at|near|-)?\s+(\S.{{2,50}})$", text, re.I)
+    if not found:
+        return None
+    place = re.sub(r"\s*(?:par|pe|mein|पर|में)(?:\s+(?:milte hain|milenge|मिलते हैं|मिलेंगे))?$", "", found.group(2), flags=re.I)
+    return found.group(1).strip(), place.strip(" ,")
+
+
 def find_kind(text: str) -> Kind | None:
     found = [kind for kind, words in KINDS.items() if _has(words, text)]
     return found[0] if len(found) == 1 else None
@@ -93,17 +105,17 @@ def read(message: str) -> Reading:
     if _has(outside, text) and _has(
         r"so raha|so rahi|so rahe|soya|soyi|thand|sleeping|cold|kaanp|shivering|सो रहा|सो रही|सो रहे|ठंड|कांप", text
     ):
-        return _with_item("outside", kind or Kind.BLANKET, size)
+        return with_item("outside", kind or Kind.BLANKET, size)
     if _has(r"chhota ho|chota ho|chhoti ho|choti ho|outgrown|outgrew|too small|छोटा हो|छोटी हो", text):
-        return _with_item("outgrown", kind, size)
+        return with_item("outgrown", kind, size)
     if _has(
         r"dena hai|de sakt\w+|dena chaht\w+|extra|spare|donate|give away|can give|faltu|देना है|दे सकत\S+|देना चाहत\S+|फालतू",
         text,
     ):
-        return _with_item("offer", kind, size)
+        return with_item("offer", kind, size)
     if _has(r"chahiye|chaiye|need|needs|zaroorat|zarurat|nahi hai|don'?t have|चाहिए|ज़रूरत|जरूरत|नहीं है", text):
         if not _has(r"nahi chahiye|नहीं चाहिए|don'?t need", text):
-            return _with_item("need", kind, size)
+            return with_item("need", kind, size)
     if _has(r"nahi|nahin|no|nope|can'?t|cannot|nahi chahiye|नहीं|ना", text):
         return Reading("no")
     if _has(r"kahan tak|status|kya hua|what happened|my chain|kab|when|कहाँ तक|कहां तक|क्या हुआ|कब", text):
@@ -113,10 +125,10 @@ def read(message: str) -> Reading:
     return Reading("unclear", kind, size)
 
 
-def _with_item(intent: str, kind: Kind | None, size: str | None) -> Reading:
+def with_item(intent: str, kind: Kind | None, size: str | None, trouble: str | None = None) -> Reading:
     missing = []
-    if kind is None:
+    if kind is None and not trouble:
         missing.append("kind")
     if size is None and (kind is None or kind in SIZED):
         missing.append("size")
-    return Reading(intent, kind, size, missing=tuple(missing))
+    return Reading(intent, kind, size, trouble, tuple(missing))

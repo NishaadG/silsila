@@ -79,6 +79,7 @@ class Book:
         self.asked: dict[tuple[str, str], Asked] = {}
         self.meetings: dict[tuple[str, str], Meeting] = {}  # (chain, receiver)
         self.open_breaks: dict[str, Break] = {}
+        self.unfinished: dict[str, tuple[str, str | None]] = {}  # person: (what they started, kind)
         self.events: list[Event] = []
         self.rulings: list[rules.Ruling] = []
         self.cold_night = False
@@ -241,7 +242,9 @@ class Book:
     def received(self, person_id: str, now: datetime, said_by: str | None = None) -> list[Message]:
         """`said_by` is who sent the message: the person, or whoever reported them."""
         run = self._need_run(person_id)
-        index = next(i for i, link in enumerate(run.links) if link.receiver == person_id and i >= run.done)
+        index = next((i for i, x in enumerate(run.links) if x.receiver == person_id and i >= run.done), None)
+        if index is None:
+            raise RuleBroken("nothing is on its way to this person")
         speaker = said_by or person_id
         self._allow(
             rules.person(speaker) if speaker != "agent" else rules.AGENT,
@@ -304,8 +307,7 @@ class Book:
         if repair is not None:
             self.runs[run_id] = run
             self._log(now, run_id, "repaired", repair.links[0].receiver)
-            out += self._ask(run, range(broken.at, len(run.links)), now)
-            out += self._ask(run, range(run.done, broken.at), now)
+            out += self._ask(run, range(run.done, len(run.links)), now)
         else:
             self.runs[run_id] = run
             self._log(now, run_id, "ended_early" if run.finished else "shortened", broken.holder)

@@ -13,7 +13,7 @@ from datetime import datetime
 
 from .book import Book, Member, Message
 from .domain import SIZED, SIZES, Item, Kind, Need, Person, Priority
-from .reader import Reading, read
+from .reader import Reading, find_meeting, read, size_for_age, with_item
 from .run import Repair, RuleBroken, Trouble
 
 Chooser = Callable[[list[Repair]], tuple[Repair, str]]
@@ -140,10 +140,18 @@ class Desk:
 
     def follow(self, message: str) -> Outcome:
         """The no-model path: act on what the keyword reader is sure about."""
-        return self.act(read(message))
+        meeting = find_meeting(message)
+        if meeting:
+            return self.suggest_meeting(*meeting)
+        reading = read(message)
+        started = self.book.unfinished.pop(self.sender, None)
+        if started and reading.intent in ("unclear", "outside", "need", "offer"):
+            reading = finish(started, reading, message)
+        return self.act(reading)
 
     def act(self, r: Reading) -> Outcome:
         if r.missing:
+            self.book.unfinished[self.sender] = (r.intent, r.kind)
             return Outcome("ask", {"missing": r.missing[0], "intent": r.intent, "kind": r.kind}, [])
         match r.intent:
             case "yes":
@@ -165,10 +173,21 @@ class Desk:
             case "outgrown":
                 self.save_need(r.kind, r.size)
                 # We know what fits now, not what the old one was. That has to be asked.
+                self.book.unfinished[self.sender] = ("offer", r.kind)
                 return Outcome("ask", {"missing": "old_size", "intent": "outgrown", "kind": r.kind}, [])
             case "outside":
                 return Outcome("ask", {"missing": "place", "intent": "outside", "kind": r.kind}, [])
         return Outcome("not_understood", {}, [])
+
+
+def finish(started: tuple[str, str | None], answer: Reading, message: str) -> Reading:
+    """Joins an answer like "size 10" to what the person was telling us about."""
+    intent, kind = started
+    kind = kind or answer.kind
+    bare = re.fullmatch(r"\D{0,12}(\d{1,2})\D{0,12}", message.strip())
+    size = answer.size or (size_for_age(int(bare.group(1))) if bare else None)
+    trouble = "did_not_fit" if intent == "problem" else None
+    return with_item(intent, Kind(kind) if kind else None, size, trouble)
 
 
 def plain(words: str) -> str:
