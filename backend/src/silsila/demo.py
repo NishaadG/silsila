@@ -101,6 +101,10 @@ def _clock(town: Town, minutes: int) -> str:
     return (at - timedelta(minutes=at.minute % 15)).strftime("%I:%M").lstrip("0") + " baje"
 
 
+def waiting_for_neighbours(town: Town) -> bool:
+    return _next(town) is not None
+
+
 def step(town: Town) -> bool:
     """Lets one neighbour act. False when everyone is waiting for the visitor, or all is done."""
     turn = _next(town)
