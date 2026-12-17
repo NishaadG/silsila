@@ -19,6 +19,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from textwrap import shorten
 
 from strands import Agent, tool
 from strands.models import Model
@@ -482,13 +483,13 @@ class Mender:
 
             Args:
                 option: The option number.
-                reason: One plain sentence, with no names.
+                reason: One plain sentence of at most 15 words, with no names.
             """
             if picked:
                 return "Already decided."
             if not 1 <= option <= len(options):
                 return f"Options are 1 to {len(options)}."
-            picked.append((options[option - 1], " ".join(reason.split())[:200]))
+            picked.append((options[option - 1], shorten(reason, 160, placeholder="…")))
             self.steps.append(Step("choose_repair", f"option {option}: {picked[0][1]}"))
             return "Decided."
 
