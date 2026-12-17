@@ -12,3 +12,4 @@ dist/
 samconfig.toml
 .build/
 .build.txt
+.site/

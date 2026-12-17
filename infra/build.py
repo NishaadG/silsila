@@ -1,4 +1,4 @@
-"""Puts the backend and its Linux packages in .build/, ready for `sam deploy`."""
+"""Puts the backend and its Linux packages in .build/ and the website in .site/, ready for `sam deploy`."""
 
 import shutil
 import subprocess
@@ -27,3 +27,10 @@ for pattern in ("__pycache__", "bin", "tests"):
         shutil.rmtree(found, ignore_errors=True)
 size = sum(f.stat().st_size for f in OUT.rglob("*") if f.is_file()) / 1e6
 print(f"{size:.0f} MB (the limit is 250)")
+
+site = ROOT / ".site"
+shutil.rmtree(site, ignore_errors=True)
+# The website and the API share an address, so the build needs no API setting.
+subprocess.run([shutil.which("npm"), "run", "build"], cwd=ROOT / "web", check=True)
+shutil.copytree(ROOT / "web/dist", site / "dist")
+shutil.copy(ROOT / "infra/site/pages.py", site)

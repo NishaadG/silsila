@@ -70,8 +70,20 @@ Resources:
     Type: AWS::Serverless::HttpApi
     Properties:
       DefaultRouteSettings:
-        ThrottlingBurstLimit: 40
-        ThrottlingRateLimit: 20
+        ThrottlingBurstLimit: 200
+        ThrottlingRateLimit: 100
+
+  Site:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../.site
+      Handler: pages.handler
+      MemorySize: 512
+      Timeout: 10
+      Events:
+        Pages:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Path: $default, Method: ANY }
 
   Web:
     Type: AWS::Serverless::Function

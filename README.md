@@ -2,6 +2,8 @@
 
 One spare jacket can warm more than one person. Aarav's new jacket frees his old one, which fits Riya. Hers fits Kabir. The last one reaches a child sleeping at the station, who had nothing to swap.
 
+**[Try it](https://6qg0xaepth.execute-api.ap-south-1.amazonaws.com/try)** with an invented neighbourhood. No sign-up.
+
 Silsila finds these chains in a neighbourhood, runs the handovers over chat in Hindi, Hinglish or English, and finds another way when somebody drops out.
 
 **The rule everything rests on:** you give yours away only after yours has arrived. A chain can break, but nobody ends up colder than they started.
@@ -19,7 +21,8 @@ Silsila finds these chains in a neighbourhood, runs the handovers over chat in H
 ```mermaid
 flowchart LR
   T[Telegram] --> G[API Gateway] --> Q[SQS FIFO] --> W[Worker Lambda]
-  B[Website on Amplify] --> G
+  B[Website] --> G --> P[Site Lambda]
+  G --> A[Try it Lambda] --> D
   W -- one transaction --> D[(DynamoDB)]
   D -- stream --> S[Sender Lambda] --> T
   W -- one run per chain --> F[Step Functions] --> C[Check Lambda] --> D
@@ -57,4 +60,4 @@ cd web && npm install && npm run dev       # in a second terminal
 
 It works without any keys, using the keyword reader. Copy `.env.example` to see which settings turn models and Telegram on.
 
-To deploy: `python infra/build.py`, then `sam deploy --guided -t infra/template.yaml`.
+To deploy: `python infra/build.py`, then `sam deploy --guided -t infra/template.yaml`. The website and the API share one address.
