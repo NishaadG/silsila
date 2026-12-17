@@ -23,7 +23,8 @@ function places(ids: string[], width: number): Map<string, Spot> {
     // On a phone the line crosses from side to side, like one strung across a lane.
     return new Map(ids.map((id, i) => [id, { x: i % 2 ? width - 46 : 46, y: 74 + i * ROW }]))
   }
-  const edge = Math.max(70, width * 0.07)
+  // Labels are centred on their pegs, so the outer ones need room to stay inside the page margins.
+  const edge = Math.min(72, width * 0.05) + 62
   const gap = ids.length > 1 ? (width - edge * 2) / (ids.length - 1) : 0
   return new Map(ids.map((id, i) => [id, { x: edge + gap * i, y: 92 + (i % 2) * 14 }]))
 }

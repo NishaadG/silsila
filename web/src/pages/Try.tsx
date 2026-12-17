@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { WoolLine } from '../line/WoolLine'
-import type { Person, Ruling, Town } from '../types'
+import type { Person, Ruling, Step, Town } from '../types'
 
 const KEEP = 'silsila-evening'
 const clock = (at: string) => new Date(at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })
@@ -12,6 +12,7 @@ export function Try() {
   const [busy, setBusy] = useState(false)
   const [chosen, setChosen] = useState('riya')
   const working = useRef(false)
+  const [mending, setMending] = useState(false)
 
   const act = useCallback(async (what: () => Promise<Town>) => {
     if (working.current) return
@@ -92,7 +93,10 @@ export function Try() {
           chosen={chosen}
           onChoose={setChosen}
           canDrop={town.can_drop}
-          onDrop={(id) => act(() => api.drop(town.id, id))}
+          onDrop={(id) => {
+            setMending(true)
+            act(() => api.drop(town.id, id)).finally(() => setMending(false))
+          }}
           label="The chain so far"
         />
       ) : (
@@ -116,7 +120,7 @@ export function Try() {
           onBack={() => setChosen(town.you)}
           onSay={(text) => act(() => api.say(town.id, text))}
         />
-        <Happened town={town} />
+        <Happened key={town.id} town={town} mending={mending} />
         <section className="panel">
           <h2>Also nearby</h2>
           {others.length ? (
@@ -217,7 +221,7 @@ function Chat({ town, person, reach, busy, onBack, onSay }: ChatProps) {
               send(text)
             }}
           >
-            <input value={text} onChange={(e) => setText(e.target.value)} maxLength={300} aria-label="Your message" placeholder="Hindi, Hinglish or English" />
+            <input value={text} onChange={(e) => setText(e.target.value)} maxLength={300} aria-label="Your message" placeholder="Write in your own words" />
             <button className="button main small" disabled={busy || !text.trim()}>Send</button>
           </form>
         </>
@@ -234,34 +238,82 @@ const BECAUSE: Record<string, string> = {
   toTheGiver: 'that is not the person bringing it',
   earlierHandoversDone: 'the handover before it is not done',
   isReceiver: 'they are not the one receiving it',
+  askedTwice: 'they were already asked twice',
+  coldAndOutside: 'somebody is outside on a dangerously cold night',
 }
-const BAD_WHEN_TRUE = new Set(['stopped', 'receiverBusy'])
+const BAD_WHEN_TRUE = new Set(['stopped', 'receiverBusy', 'askedTwice', 'coldAndOutside'])
 
 function reason(r: Ruling): string {
   if (r.allowed) return 'Allowed'
-  const why = Object.entries(r.because)
+  const { coldNight, outsideWaiting, ...because } = r.because
+  const why = Object.entries({ ...because, coldAndOutside: Boolean(coldNight && outsideWaiting) })
     .filter(([k, v]) => v === BAD_WHEN_TRUE.has(k))
     .map(([k]) => BECAUSE[k])
   return `Blocked: ${why.join(', and ') || 'only a person can do this'}`
 }
 
-function Happened({ town }: { town: Town }) {
-  const [tab, setTab] = useState<'events' | 'rules'>('events')
+// What each of the agent's tools is for, in plain words. The last six only run when a chain is in trouble.
+const DID: Record<string, string> = {
+  save_offer: 'Noted what you can give',
+  save_need: 'Noted what you need',
+  save_outgrown: 'Noted what you need and what you can pass on',
+  ask_where_someone_is: 'Asked where the person outside is',
+  agree: 'Took that as a yes',
+  decline: 'Took that as a no',
+  got_it: 'Took that as arrived',
+  report_problem: 'Noted the problem',
+  suggest_meeting: 'Passed on a time and a place',
+  agree_meeting: 'Agreed the time and the place',
+  my_chain: 'Looked up your chain',
+  stop_messages: 'Removed your details',
+  find_ways: 'Searched for ways to carry on',
+  check_person: 'Looked at what someone did before',
+  past_repairs: 'Looked at how earlier repairs turned out',
+  check_tonight: 'Checked tonight',
+  ask_again: 'Asked them once more',
+  choose_repair: 'Decided',
+}
+const MENDS = new Set(Object.keys(DID).slice(-6))
+
+/** Steps taken at the same moment belong to one piece of work. */
+function inGroups(steps: Step[]): Step[][] {
+  const groups: Step[][] = []
+  for (const s of steps.filter((s) => s.tool in DID)) {
+    const last = groups.at(-1)
+    if (last && last[0].at === s.at) last.push(s)
+    else groups.push([s])
+  }
+  return groups.reverse()
+}
+
+function Happened({ town, mending }: { town: Town; mending: boolean }) {
+  const [tab, setTab] = useState<'events' | 'agent' | 'rules'>('events')
   const events = [...town.events].reverse()
+  const groups = inGroups(town.steps)
+  const mended = groups.filter((g) => g.some((s) => MENDS.has(s.tool))).length
+  const before = useRef(mended)
+  useEffect(() => {
+    if (mending || mended > before.current) setTab('agent')
+    before.current = mended
+  }, [mending, mended])
   // Routine messages would bury everything else, so they are only counted.
   const routine = (r: Ruling) => r.allowed && r.action === 'Send a message'
   const sent = town.rulings.filter(routine).length
   const rulings = town.rulings.filter((r) => !routine(r)).reverse()
   const blocked = rulings.filter((r) => !r.allowed).length
+  const why = (at: string) => town.events.findLast((e) => e.kind === 'why' && e.at === at)?.text
+  const name = { events: 'What happened', agent: "Agent's steps", rules: 'Rule checks' }[tab]
+  const empty = tab === 'events' ? !events.length : tab === 'agent' ? !groups.length && !mending : !rulings.length
   return (
     <section className="panel happened">
       <div className="tabs">
         <button aria-pressed={tab === 'events'} onClick={() => setTab('events')}>What happened</button>
+        <button aria-pressed={tab === 'agent'} onClick={() => setTab('agent')}>Agent's steps</button>
         <button aria-pressed={tab === 'rules'} onClick={() => setTab('rules')}>
-          Rule checks{blocked ? ` (${blocked} blocked)` : ''}
+          Rules{blocked ? ` (${blocked} blocked)` : ''}
         </button>
       </div>
-      <ol tabIndex={0} aria-label={tab === 'events' ? 'What happened' : 'Rule checks'}>
+      <ol tabIndex={0} aria-label={name}>
         {tab === 'events' &&
           events.map((e, i) => (
             <li key={events.length - i} className={e.kind}>
@@ -269,6 +321,31 @@ function Happened({ town }: { town: Town }) {
               <p>{e.kind === 'why' ? <>Why this way? <q>{e.text}</q></> : e.text}</p>
             </li>
           ))}
+        {tab === 'agent' && mending && (
+          <li className="working" role="status">Looking into it and deciding what to do…</li>
+        )}
+        {tab === 'agent' &&
+          groups.map((steps) => {
+            const mend = steps.some((s) => MENDS.has(s.tool))
+            return (
+              <li key={steps[0].at} className="group">
+                <h3>
+                  <time>{clock(steps[0].at)}</time> {mend ? 'The chain was in trouble' : 'Read your message'}
+                </h3>
+                <ol>
+                  {steps.filter((s) => !mend || MENDS.has(s.tool)).map((s, i) => (
+                    <li key={i} className={s.ok ? '' : 'blocked'} style={{ '--i': i } as CSSProperties}>
+                      {s.tool === 'ask_again' && !s.ok ? 'Wanted to ask them once more' : DID[s.tool]}
+                      {(MENDS.has(s.tool) || !s.ok) && <small>{s.result}</small>}
+                    </li>
+                  ))}
+                  {mend && why(steps[0].at) && (
+                    <li className="because" style={{ '--i': steps.length } as CSSProperties}><q>{why(steps[0].at)}</q></li>
+                  )}
+                </ol>
+              </li>
+            )
+          })}
         {tab === 'rules' &&
           rulings.map((r, i) => (
             <li key={rulings.length - i} className={r.allowed ? 'allowed' : 'blocked'}>
@@ -279,7 +356,7 @@ function Happened({ town }: { town: Town }) {
             </li>
           ))}
         {tab === 'rules' && sent > 0 && <li className="note">Also checked and allowed: {sent} recent messages.</li>}
-        {!(tab === 'events' ? events : rulings).length && <li className="note">Nothing yet.</li>}
+        {empty && <li className="note">{tab === 'agent' ? 'The agent has not had to do anything yet.' : 'Nothing yet.'}</li>}
       </ol>
     </section>
   )

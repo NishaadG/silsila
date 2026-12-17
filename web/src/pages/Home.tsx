@@ -1,7 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'wouter'
 import { WoolLine } from '../line/WoolLine'
+import { BOT, BOT_NAME } from '../links'
 import { STORY, STORY_PEOPLE } from '../story'
+
+const CHAT: [from: 'you' | 'silsila', lang: string, text: string][] = [
+  ['you', 'hi', 'मेरे पास एक कंबल है, किसी को दे सकता हूँ'],
+  ['silsila', 'hi', 'कंबल लिख लिया। जिसके काम आएगा, मिलते ही बताऊँगी।'],
+  ['you', 'hi-Latn', 'Beti ka sweater chhota ho gaya, ab 12 saal ki hai'],
+  ['silsila', 'hi-Latn', 'Aur purana wala kis size ka hai? Naya aane ke baad woh kisi aur ke kaam aayega.'],
+]
 
 export function Home() {
   const [scene, setScene] = useState(0)
@@ -22,8 +30,8 @@ export function Home() {
             chain, arranges every handover over chat, and finds another way when someone drops out.
           </p>
           <div className="actions">
-            <Link href="/try" className="button main">Try it</Link>
-            <Link href="/how" className="button">How it works</Link>
+            <a href={BOT} className="button main">Message the bot</a>
+            <Link href="/try" className="button">Try it here</Link>
           </div>
         </div>
         <WoolLine chain={STORY[scene].chain} people={STORY_PEOPLE} label="An example chain of five people" />
@@ -47,6 +55,30 @@ export function Home() {
         </div>
       </section>
 
+      <section className="paper two bot">
+        <div>
+          <h2>It lives in your chats.</h2>
+          <p>
+            Write to it on Telegram the way you talk, in Hindi, Hinglish, English, Marathi, Punjabi, Bengali or Gujarati.
+            There is no app to install and no form to fill in.
+          </p>
+          <div className="scan">
+            <img src="/bot-qr.svg" alt="QR code that opens the Silsila bot on Telegram" width="132" height="132" />
+            <p>
+              Scan this with your phone, or open <a href={BOT}>{BOT_NAME}</a>
+            </p>
+          </div>
+        </div>
+        <figure className="sample">
+          <ol>
+            {CHAT.map(([from, lang, text]) => (
+              <li key={text} className={from === 'you' ? 'user' : 'assistant'} lang={lang}>{text}</li>
+            ))}
+          </ol>
+          <figcaption>An example chat</figcaption>
+        </figure>
+      </section>
+
       <section className="paper two">
         <h2>Anywhere in India.</h2>
         <div>
@@ -61,7 +93,6 @@ export function Home() {
             Share a location in any district and Silsila looks for neighbours there. Each district has its own chains, and
             every evening it checks its own weather. On a dangerously cold night it waits less before finding another way.
           </p>
-          <p>Write in Hindi, Hinglish, English, Marathi, Punjabi, Bengali or Gujarati.</p>
         </div>
       </section>
     </main>

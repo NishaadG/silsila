@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Link, Route, Switch, useLocation } from 'wouter'
 import { Home } from './pages/Home'
+import { BOT, CODE } from './links'
 import { How } from './pages/How'
 import { Proof } from './pages/Proof'
 import { Try } from './pages/Try'
@@ -14,7 +15,9 @@ const PAGES = [
 export function App() {
   const [path] = useLocation()
   useEffect(() => {
-    scrollTo(0, 0)
+    const part = location.hash && document.querySelector(location.hash)
+    if (part) part.scrollIntoView()
+    else scrollTo(0, 0)
     const page = PAGES.find(([href]) => href === path)
     document.title = page ? `${page[1]} | Silsila` : 'Silsila: chains of warm clothes'
   }, [path])
@@ -29,6 +32,7 @@ export function App() {
           {PAGES.map(([href, name]) => (
             <Link key={href} href={href} aria-current={path === href ? 'page' : undefined}>{name}</Link>
           ))}
+          <a href={BOT}>Telegram bot</a>
         </nav>
       </header>
       <Switch>
@@ -47,6 +51,9 @@ export function App() {
       </Switch>
       <footer>
         <p>If someone outside is very cold, confused or not waking up, call 112 first.</p>
+        <p>
+          <a href={BOT}>Telegram bot</a> <a href="/how#aws">Built on AWS</a> <a href={CODE}>Code on GitHub</a>
+        </p>
       </footer>
     </>
   )
