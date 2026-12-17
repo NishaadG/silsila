@@ -1,0 +1,172 @@
+"""What one person can do, whether the agent, a button or the keyword reader asks for it.
+
+A desk is tied to the account the message came from. Nothing here takes a person's name or
+ID from the message, so nobody can act for somebody else by claiming to be them.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from datetime import datetime
+
+from .book import Book, Member, Message
+from .domain import SIZED, SIZES, Item, Kind, Need, Person, Priority
+from .reader import Reading, read
+from .run import Repair, RuleBroken, Trouble
+
+Chooser = Callable[[list[Repair]], tuple[Repair, str]]
+
+
+def take_the_first(options: list[Repair]) -> tuple[Repair, str]:
+    return options[0], "It reaches the most people, coldest first."
+
+
+@dataclass
+class Outcome:
+    """`say` is a plain fact for the sender, put into words by the agent or a template."""
+
+    say: str
+    data: dict
+    messages: list[Message]
+
+
+class Desk:
+    def __init__(self, book: Book, sender: str, now: datetime, choose: Chooser = take_the_first):
+        self.book, self.sender, self.now, self.choose = book, sender, now, choose
+
+    @property
+    def me(self) -> Member:
+        if self.sender not in self.book.members:
+            raise RuleBroken("share your location first, so we know who is nearby")
+        return self.book.members[self.sender]
+
+    def _subject(self) -> str:
+        """The person this sender is answering for: themselves, or someone they reported."""
+        if self.book.run_of(self.sender):
+            return self.sender
+        for member in self.book.members.values():
+            if member.contact == self.sender and self.book.run_of(member.person.id):
+                return member.person.id
+        raise RuleBroken("there is no open handover for you right now")
+
+    @staticmethod
+    def _check(kind: str, size: str | None) -> tuple[Kind, str | None]:
+        try:
+            kind = Kind(kind)
+        except ValueError:
+            raise RuleBroken(f"we pass on {', '.join(Kind)} only") from None
+        if kind not in SIZED:
+            return kind, None
+        if size not in SIZES:
+            raise RuleBroken(f"the size is missing or unclear. Sizes are {', '.join(SIZES)}")
+        return kind, size
+
+    def save_offer(self, kind: str, size: str | None = None) -> Outcome:
+        kind, size = self._check(kind, size)
+        person = replace(self.me.person, passes_on=Item(f"{self.sender}-{kind}-{self.now:%m%d%H%M%S}", kind, size))
+        self.book.save(replace(self.me, person=person, warmed=False))
+        waits = person.need is not None
+        return Outcome("offer_saved", {"kind": kind, "size": size, "after_yours_arrives": waits}, [])
+
+    def save_need(self, kind: str, size: str | None = None, child_or_elder: bool = False) -> Outcome:
+        kind, size = self._check(kind, size)
+        # A sweater and a jacket both do the job, and so do a shawl and a blanket.
+        kinds = SIZED if kind in SIZED else frozenset({Kind.SHAWL, Kind.BLANKET})
+        young = size in SIZES[:7]
+        priority = Priority.VULNERABLE if child_or_elder or young else Priority.STANDARD
+        person = replace(self.me.person, need=Need(kinds, size), priority=priority)
+        self.book.save(replace(self.me, person=person, warmed=False))
+        return Outcome("need_saved", {"kind": kind, "size": size}, [])
+
+    def report_outside(
+        self, kind: str, size: str | None, lat: float, lon: float, area: str, language: str = "hi"
+    ) -> Outcome:
+        kind, size = self._check(kind, size)
+        kinds = SIZED if kind in SIZED else frozenset({Kind.SHAWL, Kind.BLANKET})
+        pid = f"outside-{len(self.book.members) + 1}"
+        person = Person(pid, "Someone outside", lat, lon, need=Need(kinds, size), priority=Priority.OUTSIDE)
+        self.book.save(Member(person, area, language, contact=self.sender))
+        return Outcome("outside_saved", {"kind": kind, "size": size, "area": area}, [])
+
+    def agree(self) -> Outcome:
+        return Outcome("agreed", {}, self.book.yes(self._subject(), self.now))
+
+    def received(self) -> Outcome:
+        return Outcome("received", {}, self.book.received(self._subject(), self.now, said_by=self.sender))
+
+    def decline(self) -> Outcome:
+        return self._break(Trouble.DECLINED)
+
+    def problem(self, trouble: str, size: str | None = None) -> Outcome:
+        kind = Trouble(trouble)
+        if kind == Trouble.DID_NOT_FIT and size not in SIZES:
+            raise RuleBroken("ask which size would fit")
+        return self._break(kind, size)
+
+    def _break(self, trouble: Trouble, size: str | None = None) -> Outcome:
+        subject = self._subject()
+        run = self.book.run_of(subject)
+        if trouble == Trouble.DECLINED and subject not in run.waiting:
+            trouble = Trouble.KEPT_IT
+        self.book.trouble(subject, trouble, self.now, size)
+        return Outcome("noted", {"trouble": trouble}, mend_chain(self.book, run.id, self.now, self.choose))
+
+    def status(self) -> Outcome:
+        run = self.book.run_of(self.sender)
+        if run is None:
+            return Outcome("no_chain", {"warmed": self.me.warmed}, [])
+        ahead = [link.receiver for link in run.links[run.done :]]
+        place = ahead.index(self.sender) if self.sender in ahead else 0
+        return Outcome("in_chain", {"done": run.done, "of": len(run.links), "before_you": place}, [])
+
+    def leave(self) -> Outcome:
+        return Outcome("left", {}, self.book.stop(self.sender, self.now))
+
+    def follow(self, message: str) -> Outcome:
+        """The no-model path: act on what the keyword reader is sure about."""
+        return self.act(read(message))
+
+    def act(self, r: Reading) -> Outcome:
+        if r.missing:
+            return Outcome("ask", {"missing": r.missing[0], "intent": r.intent, "kind": r.kind}, [])
+        match r.intent:
+            case "yes":
+                return self.agree()
+            case "no":
+                return self.decline()
+            case "received":
+                return self.received()
+            case "stop":
+                return self.leave()
+            case "status":
+                return self.status()
+            case "problem":
+                return self.problem(r.trouble, r.size)
+            case "offer":
+                return self.save_offer(r.kind, r.size)
+            case "need":
+                return self.save_need(r.kind, r.size)
+            case "outgrown":
+                self.save_need(r.kind, r.size)
+                # We know what fits now, not what the old one was. That has to be asked.
+                return Outcome("ask", {"missing": "old_size", "intent": "outgrown", "kind": r.kind}, [])
+            case "outside":
+                return Outcome("ask", {"missing": "place", "intent": "outside", "kind": r.kind}, [])
+        return Outcome("not_understood", {}, [])
+
+
+def mend_chain(book: Book, run_id: str, now: datetime, choose: Chooser = take_the_first) -> list[Message]:
+    """Offers the valid repairs to whoever is choosing, and checks the answer is one of them."""
+    options = book.choices(run_id)
+    if not options:
+        return book.carry_on(run_id, None, now)
+    try:
+        repair, why = choose(options)
+        if repair not in options:
+            raise ValueError("not one of the options")
+    except Exception:  # a confused or unavailable model must never block a repair
+        repair, why = take_the_first(options)
+    messages = book.carry_on(run_id, repair, now)
+    book._log(now, run_id, "why", repair.links[0].receiver, why)
+    return messages

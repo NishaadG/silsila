@@ -1,0 +1,326 @@
+"""The neighbourhood's book: who is in it, which chains are live, what happens next.
+
+No network, clock or model in here. Callers pass the time in, and the book hands back the
+messages to send. That makes every conversation repeatable in a test.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
+
+from . import rules
+from .domain import Item, Link, Need, Person, Priority
+from .finder import Finder
+from .run import Break, Repair, RuleBroken, Run, Trouble, confirm, mend, repairs, say_yes, snap, start
+
+
+@dataclass(frozen=True)
+class Waits:
+    remind: timedelta
+    give_up: timedelta
+
+
+NORMAL = Waits(timedelta(minutes=30), timedelta(hours=2, minutes=30))
+COLD_NIGHT = Waits(timedelta(minutes=10), timedelta(minutes=40))
+
+
+@dataclass(frozen=True)
+class Member:
+    """A person plus what only we should know about them."""
+
+    person: Person
+    area: str
+    language: str = "hi"
+    contact: str | None = None  # whoever reported them, if they cannot be messaged
+    stopped: bool = False
+    warmed: bool = False
+
+    @property
+    def reach(self) -> str:
+        return self.contact or self.person.id
+
+
+@dataclass(frozen=True)
+class Message:
+    to: str
+    kind: str
+    data: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Event:
+    at: datetime
+    run: str | None
+    kind: str
+    who: str | None = None
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class Asked:
+    at: datetime
+    reminded: bool = False
+
+
+class Book:
+    def __init__(self) -> None:
+        self.members: dict[str, Member] = {}
+        self.runs: dict[str, Run] = {}
+        self.asked: dict[tuple[str, str], Asked] = {}
+        self.open_breaks: dict[str, Break] = {}
+        self.events: list[Event] = []
+        self.rulings: list[rules.Ruling] = []
+        self.cold_night = False
+
+    # People
+
+    def save(self, member: Member) -> None:
+        if self.run_of(member.person.id) and member.person.id in self.members:
+            raise RuleBroken("details cannot change in the middle of a chain")
+        self.members[member.person.id] = member
+
+    def run_of(self, person_id: str) -> Run | None:
+        """The live chain this person still has something to do in."""
+        for run in self.runs.values():
+            if run.id in self.open_breaks and person_id in self.open_breaks[run.id].lost:
+                return run
+            if run.finished and run.id not in self.open_breaks:
+                continue
+            if person_id in run.waiting or (run.current and run.current.giver == person_id):
+                return run
+        return None
+
+    def _busy(self, leave_out: str | None = None) -> set[str]:
+        busy = {m.person.id for m in self.members.values() if m.stopped or m.warmed}
+        for run in self.runs.values():
+            if run.id != leave_out and (not run.finished or run.id in self.open_breaks):
+                busy.update(run.people)
+        return busy
+
+    # Rules
+
+    def _allow(self, who: str, action: str, about: str, **context: bool) -> None:
+        ruling = rules.decide(who, action, about, **context)
+        self.rulings.append(ruling)
+        if not ruling.allowed:
+            raise rules.NotAllowed(ruling)
+
+    def _message(self, person_id: str, kind: str, **data) -> list[Message]:
+        member = self.members[person_id]
+        reach = self.members.get(member.reach, member)
+        ruling = rules.decide(rules.AGENT, "SendMessage", reach.person.id, stopped=reach.stopped)
+        self.rulings.append(ruling)
+        if not ruling.allowed:
+            return []
+        return [Message(reach.person.id, kind, {"about": person_id, "language": reach.language, **data})]
+
+    def _log(self, now: datetime, run: str | None, kind: str, who: str | None = None, note: str = "") -> None:
+        self.events.append(Event(now, run, kind, who, note))
+
+    # Starting chains
+
+    def start_chains(self, now: datetime) -> list[Message]:
+        people = [m.person for m in self.members.values()]
+        out: list[Message] = []
+        for chain in Finder(people).plan(self._busy()):
+            run = start(f"chain-{len(self.runs) + 1}", chain)
+            for link in run.links:
+                self._propose(link)
+            self.runs[run.id] = run
+            self._log(now, run.id, "started", run.people[0])
+            out += self._ask(run, range(len(run.links)), now)
+        return out
+
+    def _propose(self, link: Link) -> None:
+        receiver = self.members[link.receiver]
+        self._allow(
+            rules.AGENT,
+            "ProposeHandover",
+            f"{link.giver}>{link.receiver}",
+            receiverNeedsIt=bool(receiver.person.need and receiver.person.need.fits(link.item)),
+            receiverBusy=receiver.person.id in self._busy(),
+        )
+
+    def _ask(self, run: Run, indexes: Iterable[int], now: datetime) -> list[Message]:
+        """One question per person, covering what they get and what they pass on."""
+        out, asked = [], set()
+        for index in indexes:
+            link = run.links[index]
+            for pid in (link.giver, link.receiver):
+                if pid in asked or not self._open_for(run, pid):
+                    continue
+                asked.add(pid)
+                self.asked[(run.id, pid)] = Asked(now)
+                gets = next((x for x in run.links[run.done :] if x.receiver == pid), None)
+                gives = next((x for x in run.links[run.done :] if x.giver == pid), None)
+                out += self._message(pid, "join_chain", run=run.id, gets=gets, gives=gives)
+        return out
+
+    def _open_for(self, run: Run, pid: str) -> list[int]:
+        """Handovers this person has not agreed to yet."""
+        return [
+            i
+            for i in range(run.done, len(run.links))
+            if pid in (run.links[i].giver, run.links[i].receiver) and (i, pid) not in run.said_yes
+        ]
+
+    # Replies
+
+    def yes(self, person_id: str, now: datetime) -> list[Message]:
+        run = self._need_run(person_id)
+        for index in self._open_for(run, person_id):
+            run = say_yes(run, index, person_id)
+        self.runs[run.id] = run
+        self.asked.pop((run.id, person_id), None)
+        self._log(now, run.id, "said_yes", person_id)
+        return self._open_current(run, now)
+
+    def _open_current(self, run: Run, now: datetime) -> list[Message]:
+        """Once both have agreed, the giver gets the address."""
+        link = run.current
+        if link is None or not run.agreed(run.done):
+            return []
+        key = (run.id, f"handover-{link.receiver}")
+        if key in self.asked:
+            return []
+        self._share_location(run, run.done, link.giver)
+        self.asked[key] = Asked(now)
+        receiver = self.members[link.receiver]
+        return [
+            *self._message(
+                link.giver, "go_meet", link=link, lat=receiver.person.lat, lon=receiver.person.lon, area=receiver.area
+            ),
+            *self._message(link.receiver, "someone_is_coming", link=link),
+        ]
+
+    def _share_location(self, run: Run, index: int, to: str) -> None:
+        link = run.links[index]
+        self._allow(
+            rules.AGENT,
+            "ShareLocation",
+            link.receiver,
+            bothSaidYes=run.agreed(index),
+            toTheGiver=to == link.giver,
+            earlierHandoversDone=index == run.done,
+        )
+
+    def received(self, person_id: str, now: datetime, said_by: str | None = None) -> list[Message]:
+        """`said_by` is who sent the message: the person, or whoever reported them."""
+        run = self._need_run(person_id)
+        index = next(i for i, link in enumerate(run.links) if link.receiver == person_id and i >= run.done)
+        speaker = said_by or person_id
+        self._allow(
+            rules.person(speaker) if speaker != "agent" else rules.AGENT,
+            "CompleteHandover",
+            f"{run.id}/{index}",
+            isReceiver=speaker in (person_id, self.members[person_id].contact),
+            bothSaidYes=run.agreed(index),
+            earlierHandoversDone=index == run.done,
+        )
+        link = run.links[index]
+        run = confirm(run, index, person_id)
+        self.runs[run.id] = run
+        self.asked.pop((run.id, f"handover-{person_id}"), None)
+        self._log(now, run.id, "handed_over", person_id, link.item.kind)
+        member, giver = self.members[person_id], self.members[link.giver]
+        self.members[person_id] = replace(
+            member, warmed=True, person=replace(member.person, completed=member.person.completed + 1)
+        )
+        self.members[link.giver] = replace(
+            giver, warmed=True, person=replace(giver.person, completed=giver.person.completed + 1)
+        )
+        out = self._message(link.giver, "thank_you", link=link)
+        if run.finished:
+            self._log(now, run.id, "finished")
+            return out
+        return out + self._open_current(run, now)
+
+    def trouble(self, person_id: str, trouble: Trouble, now: datetime, size: str | None = None) -> Break:
+        """Snaps the chain. The caller then picks from `choices` and calls `carry_on`."""
+        run = self._need_run(person_id)
+        broken = snap(run, person_id, trouble)
+        member = self.members[person_id]
+        if trouble == Trouble.DID_NOT_FIT and size:
+            need = replace(member.person.need, size=size)
+            self.members[person_id] = replace(member, person=replace(member.person, need=need))
+        if trouble == Trouble.BAD_ITEM:
+            holder = self.members[broken.holder]
+            self.members[broken.holder] = replace(holder, person=replace(holder.person, passes_on=None))
+        self.runs[run.id] = broken.run
+        self.open_breaks[run.id] = broken
+        for key in [k for k in self.asked if k[0] == run.id]:
+            del self.asked[key]
+        self._log(now, run.id, "snapped", person_id, trouble)
+        return broken
+
+    def choices(self, run_id: str) -> list[Repair]:
+        broken = self.open_breaks[run_id]
+        people = [m.person for m in self.members.values()]
+        return repairs(broken, people, self._busy(leave_out=run_id))
+
+    def carry_on(self, run_id: str, repair: Repair | None, now: datetime) -> list[Message]:
+        if repair is not None and repair not in self.choices(run_id):
+            raise RuleBroken("that repair is not one of the valid choices any more")
+        broken = self.open_breaks.pop(run_id)
+        run = mend(broken, repair)
+        out: list[Message] = []
+        if repair is not None:
+            self.runs[run_id] = run
+            self._log(now, run_id, "repaired", repair.links[0].receiver)
+            out += self._ask(run, range(broken.at, len(run.links)), now)
+            out += self._ask(run, range(run.done, broken.at), now)
+        else:
+            self.runs[run_id] = run
+            self._log(now, run_id, "ended_early" if run.finished else "shortened", broken.holder)
+            out += self._ask(run, range(run.done, len(run.links)), now)
+        for pid in broken.lost:
+            if pid not in broken.unavailable and pid not in run.people:
+                out += self._message(pid, "still_on_the_list")
+        return out + self._open_current(run, now)
+
+    def stop(self, person_id: str, now: datetime) -> list[Message]:
+        """They are out at once. Any chain they were in repairs itself."""
+        run = self.run_of(person_id)
+        out: list[Message] = []
+        if run and run.id not in self.open_breaks:
+            receiving = person_id in run.waiting
+            self.trouble(person_id, Trouble.DECLINED if receiving else Trouble.KEPT_IT, now)
+            self.members[person_id] = replace(self.members[person_id], stopped=True)
+            options = self.choices(run.id)
+            out = self.carry_on(run.id, options[0] if options else None, now)
+        self.members[person_id] = replace(self.members[person_id], stopped=True)
+        self._log(now, None, "left", person_id)
+        return out
+
+    # Time passing
+
+    def tick(self, now: datetime) -> tuple[list[Message], list[str]]:
+        """Sends reminders. Returns them with the people who have run out of time."""
+        waits = COLD_NIGHT if self.cold_night else NORMAL
+        out, silent = [], []
+        for (run_id, who), asked in list(self.asked.items()):
+            waited = now - asked.at
+            if who.startswith("handover-"):
+                # Something may already be in their hands, so a person has to answer.
+                if waited >= waits.give_up and not asked.reminded:
+                    self.asked[(run_id, who)] = replace(asked, reminded=True)
+                    out += self._message(who.removeprefix("handover-"), "did_it_arrive", run=run_id)
+            elif waited >= waits.give_up:
+                silent.append(who)
+            elif waited >= waits.remind and not asked.reminded:
+                self.asked[(run_id, who)] = replace(asked, reminded=True)
+                out += self._message(who, "reminder", run=run_id)
+        return out, silent
+
+    def _need_run(self, person_id: str) -> Run:
+        run = self.run_of(person_id)
+        if run is None:
+            raise RuleBroken("there is no open handover for this person")
+        if run.id in self.open_breaks:
+            raise RuleBroken("this chain is being repaired")
+        return run
+
+
+__all__ = ["Asked", "Book", "Event", "Item", "Member", "Message", "Need", "Priority"]
