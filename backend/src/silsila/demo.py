@@ -30,7 +30,7 @@ CAST = [
     ("riya", "Riya", -0.7, -0.2, None, None, None, Priority.STANDARD, 0),
     ("kabir", "Kabir", 0.0, 1.5, "10", "8", Kind.SWEATER, Priority.VULNERABLE, 1),
     ("meena", "Meena", 1.0, 0.3, "8", "6", Kind.SWEATER, Priority.VULNERABLE, 0),
-    ("zoya", "Zoya", 3.3, -0.7, "10", "8", Kind.JACKET, Priority.VULNERABLE, 2),
+    ("zoya", "Zoya", 3.3, -0.7, "10", "8", Kind.JACKET, Priority.VULNERABLE, 5),
     ("yusuf", "Yusuf", 2.0, -0.9, "8", "6", Kind.SWEATER, Priority.VULNERABLE, 3),
     ("sana", "Sana", -0.1, -0.8, "8", None, None, Priority.VULNERABLE, 0),
     ("dev", "Dev", -1.6, -1.0, "6", None, None, Priority.VULNERABLE, 0),
@@ -38,7 +38,7 @@ CAST = [
 ]
 OUTSIDE = ("child", "A child", 0.2, 1.6, "6")
 # How earlier trouble turned out, as invented as the people: days ago, what was done, people it added, the end
-BEFORE = [(9, "repair", 2, "finished"), (7, "repair", 4, "broke"), (6, "wait", 2, "answered"), (4, "repair", 3, "finished"), (2, "repair", 1, "finished")]
+BEFORE = [(9, "repair", 2, "finished"), (7, "repair", 2, "broke"), (6, "wait", 2, "answered"), (4, "repair", 3, "finished"), (2, "repair", 1, "finished")]
 
 
 @dataclass(frozen=True)
