@@ -106,6 +106,13 @@ footer a + a { margin-left: 20px; }
 .sample .assistant { background: var(--wool); border-bottom-left-radius: 3px; }
 .sample figcaption { color: var(--wool-soft); font-size: .9rem; margin-top: 14px; }
 .page > * { max-width: 1080px; }
+.page.wide > * { max-width: 1296px; }
+.wide .stages { grid-template-columns: repeat(4, 1fr); gap: 34px 32px; }
+.beside { display: grid; grid-template-columns: 2fr 3fr; gap: 14px 64px; margin-top: 72px; }
+.page .beside h2 { margin-top: 0; }
+.beside .rules, .beside .notes { margin-top: 0; }
+.beside .rules div:first-child { border-top: 0; padding-top: 6px; }
+.beside .rules div { grid-template-columns: 220px 1fr; }
 .page h1 { font-size: clamp(2.3rem, 5vw, 3.8rem); }
 .page h2 { margin: 64px 0 14px; }
 .page > p:not(.lead) { max-width: 64ch; }
@@ -234,12 +241,14 @@ th small { display: block; font-weight: 400; color: var(--bark-soft); }
 @media (max-width: 1100px) {
   .panels { grid-template-columns: 1fr 1fr; }
   .panels > :last-child { grid-column: 1 / -1; }
+  .wide .stages { grid-template-columns: 1fr 1fr; }
+  .beside { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
   :root { font-size: 17px; }
   nav a:last-child { display: none; } /* the bot is the first button on the home page and is in the footer */
   .two, .stages, .charts, .panels { grid-template-columns: minmax(0, 1fr); }
-  .rules div, .journey { grid-template-columns: minmax(0, 1fr); }
+  .wide .stages, .beside .rules div, .rules div, .journey { grid-template-columns: minmax(0, 1fr); }
   .empty-line { min-height: 0; padding-block: 26px 34px; }
   .happened { height: auto; max-height: 460px; }
   .chat { height: 560px; }

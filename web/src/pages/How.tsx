@@ -55,7 +55,7 @@ const Pairs = ({ of }: { of: string[][] }) => (
 export function How() {
   return (
     <main>
-      <section className="paper page">
+      <section className="paper page wide">
         <h1>How it works</h1>
         <p className="lead">The agent handles people. Plain code handles anything that must never be wrong.</p>
 
@@ -79,21 +79,31 @@ export function How() {
           </li>
         </ol>
 
-        <h2>What it does when a chain breaks</h2>
-        <p>
-          Nobody hands the agent a list to pick from. It chooses its own steps, in its own order, and stops when it knows
-          enough. Code works out how likely each way is to hold, and the agent weighs that against what the numbers leave out.
-        </p>
-        <Pairs of={ASKS} />
-        <p className="after">
-          It remembers how every decision ended, so the next one starts with more to go on. Saying no when first asked never
-          counts against anybody, and nobody loses their place for having let a chain down. Whatever it decides is checked
-          link by link before it happens, and it cannot give up a way that reaches somebody outside for one that does not.
-        </p>
+        <div className="beside">
+          <div>
+            <h2>What it does when a chain breaks</h2>
+            <p>
+              Nobody hands the agent a list to pick from. It chooses its own steps, in its own order, and stops when it knows
+              enough. Code works out how likely each way is to hold, and the agent weighs that against what the numbers leave out.
+            </p>
+          </div>
+          <div>
+            <Pairs of={ASKS} />
+            <p className="after">
+              It remembers how every decision ended, so the next one starts with more to go on. Saying no when first asked never
+              counts against anybody, and nobody loses their place for having let a chain down. Whatever it decides is checked
+              link by link before it happens, and it cannot give up a way that reaches somebody outside for one that does not.
+            </p>
+          </div>
+        </div>
 
-        <h2>What the agent may never do</h2>
-        <p>These rules are written in Cedar and checked before the action happens. Nothing the agent writes can change them.</p>
-        <Pairs of={RULES} />
+        <div className="beside">
+          <div>
+            <h2>What the agent may never do</h2>
+            <p>These rules are written in Cedar and checked before the action happens. Nothing the agent writes can change them.</p>
+          </div>
+          <Pairs of={RULES} />
+        </div>
 
         <h2 id="aws">Follow one message through AWS</h2>
         <p>Nothing runs while nobody is writing, so an idle neighbourhood costs almost nothing.</p>
