@@ -76,7 +76,7 @@ def worker(event: dict, _context) -> None:
         except Exception:
             log.info("could not show typing")
         if said.voice:
-            words = voice.transcribe(bot.voice(said.voice)) or ""
+            words = voice.transcribe(bot.voice(said.voice), store.language(said.chat)) or ""
             said = replace(said, text=words[:1000], voice=None)
         town = _deliver(said)
         if town:
