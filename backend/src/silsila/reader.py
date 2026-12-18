@@ -100,7 +100,7 @@ def read(message: str) -> Reading:
         return Reading("problem", trouble="bad_item")
     if re.search(r"(?:aaya|aayi|mila|mili) (?:hi )?nahi|nahi (?:aaya|aayi|mila|mili)|not (?:come|arrived)|(?:आया|आई|मिला|मिली) (?:ही )?नहीं|नहीं (?:आया|आई|मिला|मिली)", text):
         return Reading("status")  # still waiting, which is not the same as dropping out
-    if _has(r"mil gaya|mil gayi|mil gya|got it|received|aa gaya hai|मिल गया|मिल गई|मिल गयी", text):
+    if _has(r"mil gaya|mil gayi|mil gya|de diya|de di hai|dediya|got it|handed over|gave it|received|दे दिया|दे दी है|aa gaya hai|मिल गया|मिल गई|मिल गयी", text):
         return Reading("received")
 
     outside = r"footpath|station|sadak|road|bahar so|sleeping outside|flyover|pul ke neeche|street|फुटपाथ|स्टेशन|सड़क|बाहर सो"

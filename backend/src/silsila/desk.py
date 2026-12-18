@@ -125,6 +125,18 @@ class Desk:
     def received(self) -> Outcome:
         return Outcome("received", {}, self.book.received(self._subject(), self.now, said_by=self.sender))
 
+    def handed_over(self) -> Outcome:
+        """The sender says the other person has it now."""
+        return Outcome("received", {}, self.book.handed_to(self._subject(), self.now, said_by=self.sender))
+
+    def not_yet(self) -> Outcome:
+        """The rules refused to close a handover. Says why, and asks the one person who can close it."""
+        subject = self._subject()
+        run = self.book.run_of(subject)
+        if run.current.giver == subject and run.agreed(run.done):
+            return Outcome("only_they_can_say", {"who": run.current.receiver}, self.book.ask_if_it_arrived(subject))
+        return Outcome("too_early", {}, [])
+
     def decline(self) -> Outcome:
         return self._break(Trouble.DECLINED)
 
@@ -141,6 +153,12 @@ class Desk:
             trouble = Trouble.KEPT_IT
         self.book.trouble(subject, trouble, self.now, size)
         return Outcome("noted", {"trouble": trouble}, mend_chain(self.book, run.id, self.now, self.choose))
+
+    def giving(self) -> bool:
+        """Theirs has arrived, or they needed nothing, and they have not passed their own on."""
+        subject = self._subject()
+        run = self.book.run_of(subject)
+        return any(x.giver == subject for x in run.links[run.done :]) and subject not in {x.receiver for x in run.links[run.done :]}
 
     def status(self) -> Outcome:
         run = self.book.run_of(self.sender)
@@ -183,7 +201,7 @@ class Desk:
             case "no":
                 return self.decline()
             case "received":
-                return self.received()
+                return self.handed_over() if self.giving() else self.received()
             case "stop":
                 return self.leave()
             case "status":

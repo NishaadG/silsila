@@ -261,6 +261,7 @@ const DID: Record<string, string> = {
   agree: 'Took that as a yes',
   decline: 'Took that as a no',
   got_it: 'Took that as arrived',
+  they_got_it: 'Took that as arrived for them',
   report_problem: 'Noted the problem',
   suggest_meeting: 'Passed on a time and a place',
   agree_meeting: 'Agreed the time and the place',
@@ -272,6 +273,11 @@ const DID: Record<string, string> = {
   check_tonight: 'Checked tonight',
   ask_again: 'Asked them once more',
   choose_repair: 'Decided',
+}
+const TRIED: Record<string, string> = {
+  ask_again: 'Wanted to ask them once more',
+  got_it: 'Tried to mark it as done',
+  they_got_it: 'Tried to mark it as done for them',
 }
 const MENDS = new Set(Object.keys(DID).slice(-6))
 
@@ -335,7 +341,7 @@ function Happened({ town, mending }: { town: Town; mending: boolean }) {
                 <ol>
                   {steps.filter((s) => !mend || MENDS.has(s.tool)).map((s, i) => (
                     <li key={i} className={s.ok ? '' : 'blocked'} style={{ '--i': i } as CSSProperties}>
-                      {s.tool === 'ask_again' && !s.ok ? 'Wanted to ask them once more' : DID[s.tool]}
+                      {s.ok ? DID[s.tool] : (TRIED[s.tool] ?? DID[s.tool])}
                       {(MENDS.has(s.tool) || !s.ok) && <small>{s.result}</small>}
                     </li>
                   ))}

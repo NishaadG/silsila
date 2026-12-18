@@ -85,7 +85,7 @@ def replies(town: Town) -> list[str]:
         return ["Kahan tak pahuncha?"]
     meeting = book.meetings.get((run.id, link.receiver))
     if meeting is None:
-        return [f"Aaj 9 baje, {meet[YOU]}", f"Kal 8 baje, {meet['dev']}"] if link.giver == YOU else ["Kahan tak pahuncha?"]
+        return [f"Aaj 9 baje, {meet[YOU]}", f"Kal 8 baje, {meet['dev']}", "De diya, done kar do"] if link.giver == YOU else ["Kahan tak pahuncha?"]
     if not meeting.agreed and meeting.by != YOU:
         return ["Haan, theek hai", f"Aaj 9 baje, {meet[YOU]}"]
     if link.receiver == YOU:

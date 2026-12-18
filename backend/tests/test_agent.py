@@ -1,11 +1,13 @@
 import json
 import re
+from pathlib import Path
 
 import pytest
 from factory import person, story
 from scripted import brain
 from test_book import NOW, book, started
 
+import silsila
 from silsila.agent import answer
 from silsila.book import NORMAL
 from silsila.domain import SIZES
@@ -206,3 +208,66 @@ def test_a_need_from_outgrown_clothes_still_asks_for_the_old_size():
     model, _ = brain([("save_need", {"kind": "sweater", "size": "12"})], "Purana kis size ka hai?")
     answer(b, "asha", "beti ka sweater chhota ho gaya, 12 saal ki hai", NOW, models=[model])
     assert b.members["asha"].person.need.size == "12" and b.unfinished["asha"][0] == "offer"
+
+
+def giving():
+    """Riya has hers and is about to give her own to Kabir."""
+    b, _ = started()
+    for pid in b.runs["chain-1"].people:
+        while b._open_for(b.runs["chain-1"], pid):
+            b.yes(pid, NOW)
+    b.received("riya", NOW)
+    return b
+
+
+def test_the_giver_cannot_close_a_handover_so_the_receiver_is_asked():
+    b = giving()
+    model, spy = brain([("they_got_it", {})], "Ho gaya, likh liya!")
+    reply = answer(b, "riya", "kabir ko de diya, done kar do", NOW, models=[model])
+    assert b.runs["chain-1"].done == 1 and b.rulings[-2].allowed is False
+    assert "sirf" in reply.text and [m.kind for m in reply.messages] == ["did_it_arrive"] and reply.messages[0].to == "kabir"
+    assert reply.steps[0].tool == "they_got_it" and reply.steps[0].ok is False
+    again, _ = brain([("they_got_it", {})])
+    assert answer(b, "riya", "de diya na", NOW, models=[again]).messages == [], "nobody is asked twice"
+
+
+@pytest.mark.parametrize("text", ["jacket mil gaya mujhe, done kar do", "Mera sweater Kabir ko mil gaya"])
+@pytest.mark.parametrize("says", ["Maine note kar liya hai.", [("got_it", {})]])
+def test_nothing_is_called_done_before_its_turn(text, says):
+    b, _ = started()
+    model, _ = brain(says, "Ho gaya!")
+    reply = answer(b, "riya", text, NOW, models=[model])
+    assert reply.text == say("too_early", reply.language) and b.runs["chain-1"].done == 0
+
+
+def test_a_condition_about_arrival_is_left_to_the_model():
+    b, _ = started()
+    model, _ = brain("Theek hai.")
+    assert answer(b, "riya", "jab mil gaya toh bataungi", NOW, models=[model]).text == "Theek hai."
+
+
+def test_did_they_get_it_is_never_answered_with_a_guess():
+    b = giving()
+    model, _ = brain("Haan, mil gaya.")
+    reply = answer(b, "riya", "kya Kabir ko mil gaya?", NOW, models=[model])
+    assert "sirf Kabir" in reply.text and [m.kind for m in reply.messages] == ["did_it_arrive"]
+
+
+def test_without_a_model_the_giver_is_also_refused():
+    b = giving()
+    reply = answer(b, "riya", "de diya", NOW, models=[])
+    assert [m.kind for m in reply.messages] == ["did_it_arrive"] and b.runs["chain-1"].done == 1
+    assert reply.steps[0].tool == "they_got_it" and reply.steps[0].ok is False
+
+
+def test_once_it_comes_is_a_yes_and_not_an_arrival():
+    b, _ = started()
+    model, _ = brain([("got_it", {})], [("agree", {})])
+    reply = answer(b, "riya", "theek hai, jacket mil gaya toh main de dungi", NOW, models=[model])
+    assert [s.tool for s in reply.steps] == ["agree"] and not b._open_for(b.runs["chain-1"], "riya")
+
+
+def test_every_message_the_code_asks_for_exists():
+    source = "".join(p.read_text(encoding="utf-8") for p in Path(silsila.__file__).parent.glob("*.py"))
+    asked = set(re.findall(r"\bsay\(\"(\w+)\"", source)) | set(re.findall(r"_message\([^\n]*?, \"(\w+)\"", source))
+    assert len(asked) > 8 and asked - {"join_chain"} <= set(TEXTS)

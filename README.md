@@ -13,7 +13,7 @@ Silsila finds these chains anywhere in India, runs the handovers over chat, and 
 1. **Listener.** A [Strands](https://strandsagents.com) agent reads one person's message and acts with tools that only work for that person. It never sees anybody else's details.
 2. **Finder.** Plain code picks the chains. People outside are matched first, then each chain is searched exactly with branch and bound.
 3. **Mender.** When a chain breaks or somebody goes quiet, a second agent works out what to do. Nobody hands it a list. See below.
-4. **Rules.** [Cedar](https://www.cedarpolicy.com) checks every action that matters. Nobody's location is shared before both people say yes, and only the person receiving an item can say it arrived.
+4. **Rules.** [Cedar](https://www.cedarpolicy.com) checks every action that matters. Nobody's location is shared before both people say yes, and only the person receiving an item can say it arrived. If the giver says "done", the agent tries, Cedar refuses, and the bot asks the receiver instead.
 5. **Checks on the model.** If it says something was saved but did not save it, code saves it. If every model is down, a keyword reader handles Hindi, Hinglish and English, and the reply buttons work in every language.
 
 ## When a chain breaks

@@ -258,6 +258,24 @@ class Book:
         self._log(now, run.id, "meeting_agreed", person_id)
         return self._message(meeting.by, "meeting_agreed", link=link, when=meeting.when, place=meeting.place)
 
+    def handed_to(self, giver: str, now: datetime, said_by: str) -> list[Message]:
+        """The giver says it has arrived. The rules decide whether their word is enough."""
+        run = self._need_run(giver)
+        link = next((x for x in run.links[run.done :] if x.giver == giver), None)
+        if link is None:
+            raise RuleBroken("they are not giving anything now")
+        return self.received(link.receiver, now, said_by=said_by)
+
+    def ask_if_it_arrived(self, giver: str) -> list[Message]:
+        """Once per handover, so nobody is pestered."""
+        run = self._need_run(giver)
+        receiver = run.current.receiver
+        asked = self.asked.get((run.id, f"handover-{receiver}"))
+        if asked is None or asked.reminded:
+            return []
+        self.asked[(run.id, f"handover-{receiver}")] = replace(asked, reminded=True)
+        return self._message(receiver, "did_it_arrive", run=run.id)
+
     def received(self, person_id: str, now: datetime, said_by: str | None = None) -> list[Message]:
         """`said_by` is who sent the message: the person, or whoever reported them."""
         run = self._need_run(person_id)

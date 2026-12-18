@@ -38,6 +38,7 @@ TURNS = 6
 TAPS = {b.lower() for pair in BUTTONS["yes_no"] for b in pair} | {pair[0].lower() for pair in BUTTONS["got_it"]}
 BARE_YES = set("haan ha han ji theek thik hai ok okay yes sure हाँ हां जी ठीक है".split())
 EMOJI = re.compile("[\U0001f000-\U0001faff\u2600-\u27bf\ufe0f]")
+REFUSED = "Cedar said no. Only the person who receives it can say so, when it is their turn"
 REMEMBER = 8  # messages of the conversation the listener can see
 
 LISTENER = """You are Silsila. You help neighbours pass on warm clothes in chains: one spare \
@@ -54,7 +55,8 @@ whether to ask for the old size.
 - Saving is not finding. Never say an item has been found, matched or sent.
 - "Yes" to an open question means agree. "No", or being unable to, means decline.
 - A time and place is only a suggestion until the other person agrees. Say you will ask them.
-- Only use got_it when they say the item is in their hands, not that it is on the way.
+- Only use got_it when they say the item is in their hands, not that it is on the way or that they \
+would like it. Use they_got_it when they say the other person has it. The rules check both.
 - If somebody is ill or in danger in the cold, tell them to call 112 first.
 - If a child is writing on their own, ask them to bring a parent before anything else.
 - Other people's names, numbers and places are private. You do not have them, so say so.
@@ -81,26 +83,42 @@ class Listener:
     def __init__(self, desk: Desk, language: str, text: str = ""):
         self.desk, self.language = desk, language
         self.outgrown = read(text).intent == "outgrown"
+        self.only_if, self.asking = _only_if(text), "?" in text
         self.outcomes: list[Outcome] = []
         self.steps: list[Step] = []
         self._used: set[str] = set()
         self.finish: Callable[[], None] = lambda: None  # ends the agent's turn
         self.settled = False
 
-    def _settle(self, name: str, act: Callable[[], Outcome]) -> str:
+    def _settle(self, name: str, act: Callable[[], Outcome], refuse: bool = False) -> str:
         """An action other people rely on. It ends the turn, and our own exact words say what was done."""
-        result = self._do(name, act)
+        result = self._do(name, act, refuse)
         if self.steps[-1].ok:
             self.settled = True
             self.finish()
         return result
 
-    def _do(self, name: str, act: Callable[[], Outcome]) -> str:
+    def _close(self, name: str, act: Callable[[], Outcome]) -> str:
+        """Closing a handover. If the rules refuse, our own words say so, because a model might gloss over it."""
+        if self.only_if or (self.asking and self.moment() == "receiving"):
+            return "They asked about it, or said what they will do once it arrives. Nothing is done yet. If that was a yes, use agree."
+        try:
+            return self._settle(name, act, refuse=True)
+        except NotAllowed:
+            self.steps.append(Step(name, REFUSED, ok=False))
+            self.outcomes.append(self.desk.not_yet())
+            self.settled = True
+            self.finish()
+            return "Not done: the rules do not allow it."
+
+    def _do(self, name: str, act: Callable[[], Outcome], refuse: bool = False) -> str:
         if name in self._used:
             return "You already did this for this message. Answer the person now."
         try:
             outcome = act()
         except (RuleBroken, NotAllowed) as problem:
+            if refuse and isinstance(problem, NotAllowed):
+                raise
             self.steps.append(Step(name, str(problem), ok=False))
             return f"Not done: {problem}"
         self._used.add(name)
@@ -162,8 +180,13 @@ class Listener:
 
         @tool
         def got_it() -> str:
-            """The sender says the item is in their hands now."""
-            return self._settle("got_it", desk.received)
+            """The sender says the item is in their own hands now."""
+            return self._close("got_it", desk.received)
+
+        @tool
+        def they_got_it() -> str:
+            """The sender says the OTHER person now has the item that the sender gave them."""
+            return self._close("they_got_it", desk.handed_over)
 
         @tool
         def report_problem(problem: str, right_size: str = "") -> str:
@@ -203,9 +226,9 @@ class Listener:
         always = [ask_where_someone_is, my_chain, stop_messages]
         now = {
             "free": [save_offer, save_need, save_outgrown],
-            "asked": [agree, decline],
-            "waiting": [decline],
-            "giving": [suggest_meeting, agree_meeting, decline],
+            "asked": [agree, decline, got_it, they_got_it],
+            "waiting": [decline, got_it, they_got_it],
+            "giving": [suggest_meeting, agree_meeting, they_got_it, decline],
             "receiving": [suggest_meeting, agree_meeting, got_it, report_problem, decline],
         }
         return [*now[self.moment()], *always]
@@ -264,6 +287,8 @@ def say_outcome(outcome: Outcome, language: str, desk: Desk) -> str:
     if "kind" in d and d["kind"]:
         d["kind"] = kind_word(d["kind"], language)
     key = outcome.say
+    if "who" in d:
+        d["next"] = _next_person(desk, d["who"], language)
     if key == "ask":
         key = f"ask_{d['missing']}"
     elif key == "offer_saved" and d["after_yours_arrives"]:
@@ -275,16 +300,21 @@ def say_outcome(outcome: Outcome, language: str, desk: Desk) -> str:
         link = run.current if run else None
         if link and link.giver == desk.sender:
             key = "received_now_give"
-            receiver = desk.book.members[link.receiver]
             d |= {
                 "gives": kind_word(link.item.kind, language),
-                "next": MORE[language]["next_person"]
-                if language in MORE and receiver.contact
-                else {"hi": "अगले व्यक्ति", "en": "the next person"}.get(language, "agle insaan")
-                if receiver.contact
-                else receiver.person.name,
+                "next": _next_person(desk, link.receiver, language),
             }
     return say(key, language, **d)
+
+
+def _next_person(desk: Desk, pid: str, language: str) -> str:
+    """Their name, unless somebody else answers for them."""
+    member = desk.book.members[pid]
+    if not member.contact:
+        return member.person.name
+    if language in MORE:
+        return MORE[language]["next_person"]
+    return {"hi": "अगले व्यक्ति", "en": "the next person"}.get(language, "agle insaan")
 
 
 def without_a_model(desk: Desk, text: str, language: str) -> Reply:
@@ -293,8 +323,11 @@ def without_a_model(desk: Desk, text: str, language: str) -> Reply:
         return Reply(
             say_outcome(outcome, language, desk), outcome.messages, "keywords", language, [Step(outcome.say, "done")]
         )
-    except NotAllowed:
-        return Reply(say("wait_your_turn", language), [], "keywords", language)
+    except NotAllowed as problem:
+        if problem.ruling.action != "CompleteHandover":
+            return Reply(say("wait_your_turn", language), [], "keywords", language)
+        refused, step = desk.not_yet(), Step("they_got_it" if desk.giving() else "got_it", REFUSED, ok=False)
+        return Reply(say_outcome(refused, language, desk), refused.messages, "keywords", language, [step])
     except RuleBroken as problem:
         key = "ask_location" if "location" in str(problem) else "nothing_open"
         return Reply(say(key, language), [], "keywords", language, [Step("blocked", str(problem), ok=False)])
@@ -339,6 +372,9 @@ def answer(
             words = ""
         messages = [m for outcome in listener.outcomes for m in outcome.messages]
         steps = [*listener.steps, *mender.steps]
+        if words and not listener.steps and _about_arrival(text) and listener.moment() in ("asked", "waiting", "giving"):
+            # It answered as if the handover was done. Let the rules answer instead.
+            return without_a_model(desk, "mil gaya", language)
         if words and not listener.steps and (forgotten := _what_it_forgot(desk, text)):
             # It answered as if it had saved this, but it had not.
             return Reply(
@@ -349,6 +385,20 @@ def answer(
         if listener.outcomes:  # it acted and then failed, so do not act again
             return Reply(say_outcome(listener.outcomes[-1], language, desk), messages, brain.name, language, steps)
     return without_a_model(desk, text, language)
+
+
+def _only_if(text: str) -> bool:
+    """A condition, like "once I get it" or "mil gaya toh"."""
+    words = text.lower()
+    return bool(
+        re.search(r"(?:^|\s)(?:agar|jab|if|when|once|अगर|जब)\s", words)
+        or re.search(r"(?:gay[ai]|gye|jaa?ye|jaa?e|aaye|aa?ye|गया|गई|जाए|आए)\s+(?:toh?|तो)(?:[\s,]|$)", words)
+    )
+
+
+def _about_arrival(text: str) -> bool:
+    """Says the item arrived, or asks whether it did. Either way the rules answer, not the model."""
+    return read(text).intent == "received" and not _only_if(text)
 
 
 def _what_it_forgot(desk: Desk, text: str) -> Outcome | None:

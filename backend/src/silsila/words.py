@@ -198,6 +198,16 @@ TEXTS: dict[str, tuple[str, str, str]] = {
         "Abhi nahi. Pehle aapse pehle wala poora hoga, phir aapki baari.",
         "Not yet. The handover before yours has to finish first.",
     ),
+    "too_early": (
+        "इसे अभी पूरा नहीं लिख सकती। पहले आपसे पहले वाले सब पूरे होंगे, और दोनों तरफ़ से हाँ चाहिए।",
+        "Isko abhi done nahi likh sakti. Pehle aapse pehle wale poore honge, aur dono taraf se haan chahiye.",
+        "I can't mark that as done yet. Everyone before you has to finish first, and both sides have to say yes.",
+    ),
+    "only_they_can_say": (
+        "शुक्रिया! मिल गया या नहीं, यह सिर्फ़ {next} बता सकते हैं। मैं उनसे पूछ रही हूँ।",
+        "Shukriya! Mil gaya ya nahi, yeh sirf {next} bata sakte hain. Main unse pooch rahi hoon.",
+        "Thank you! Only {next} can confirm that it arrived, so I am asking them.",
+    ),
 }
 
 HINGLISH = (
