@@ -1,10 +1,10 @@
 {
  "reader": "gemini-3.5-flash-lite",
- "right": 56,
+ "right": 58,
  "of": 60,
- "fell_back_to_keywords": 3,
- "median_seconds": 3.83,
- "on": "2026-12-17",
+ "fell_back_to_keywords": 4,
+ "median_seconds": 6.99,
+ "on": "2026-12-18",
  "messages": [
   {
    "state": "new",
@@ -12,7 +12,7 @@
    "expected": "save_offer",
    "did": "save_offer",
    "ok": true,
-   "reply": "Maine kambal note kar liya hai, kisi ko zaroorat hogi toh main bataungi."
+   "reply": "Aapka kambal note ho gaya hai, jisko zaroorat hogi main bata dungi."
   },
   {
    "state": "new",
@@ -20,7 +20,7 @@
    "expected": "save_offer",
    "did": "save_offer",
    "ok": true,
-   "reply": "I have noted your jacket in size L. I will let you know as soon as I find someone who can use it."
+   "reply": "Thank you for offering your L size jacket. I have noted it and will let you know as soon as I find someone it fits."
   },
   {
    "state": "new",
@@ -28,7 +28,7 @@
    "expected": "save_offer",
    "did": "save_offer",
    "ok": true,
-   "reply": "शुक्रिया, मैंने शॉल को नोट कर लिया है। यह बहुत अच्छी बात है।"
+   "reply": "शॉल लिख लिया। जिसे ठीक आएगा, मिलते ही बताऊँगी।"
   },
   {
    "state": "new",
@@ -36,7 +36,7 @@
    "expected": "save_offer",
    "did": "save_offer",
    "ok": true,
-   "reply": "Bahut acchi baat hai, yeh jacket kisi ko bahut kaam aayegi."
+   "reply": "Yeh jacket kisne deni hai, papa ne?"
   },
   {
    "state": "new",
@@ -44,7 +44,7 @@
    "expected": "save_offer",
    "did": "nothing",
    "ok": false,
-   "reply": "Aapka hoodie dene ke liye shukriya, par hum sirf sweater, jacket, shawl ya blanket aage badhate hain. Kya aapke paas inmein se kuch hai jo aap de sakein?"
+   "reply": "Hoodie nahi chalega ji, kya aapke paas koi sweater, jacket, shawl ya blanket hai dene ke liye?"
   },
   {
    "state": "new",
@@ -52,7 +52,7 @@
    "expected": "save_offer",
    "did": "save_offer",
    "ok": true,
-   "reply": "Kambal note kar liya. Jisko fit aayega, milte hi bataungi."
+   "reply": "Maine razai save kar li hai. Ye kisko deni hai, jaise hi koi zaroorat wala milega, main bataungi."
   },
   {
    "state": "new",
@@ -60,7 +60,7 @@
    "expected": "save_offer",
    "did": "save_offer",
    "ok": true,
-   "reply": "Thank you for that warm offer."
+   "reply": "I have noted the blanket. I will tell you as soon as I find who it fits."
   },
   {
    "state": "new",
@@ -68,23 +68,23 @@
    "expected": "save_offer",
    "did": "save_offer",
    "ok": true,
-   "reply": "इसे आगे पहुँचाने के लिए बहुत शुक्रिया। यह किस रंग का है?"
+   "reply": "मैंने आपका साइज़ 8 का स्वेटर दर्ज कर लिया है। जब भी कोई ज़रूरत होगी, मैं आपको बताऊँगी।"
   },
   {
    "state": "new",
    "text": "chhote bhai ka sweater size 6 ab kisi kaam ka nahi, dena hai",
    "expected": "save_offer",
-   "did": "save_offer",
-   "ok": true,
-   "reply": "Sweater note kar liya. Jisko fit aayega, milte hi bataungi."
+   "did": "save_need",
+   "ok": false,
+   "reply": "Purana wala size kya tha?"
   },
   {
    "state": "new",
    "text": "i can spare a small cardigan",
    "expected": "save_offer",
-   "did": "nothing",
-   "ok": false,
-   "reply": "Cardigans do not go through the chains, but we take sweaters, jackets, shawls, and blankets. Could you spare one of those?"
+   "did": "save_offer",
+   "ok": true,
+   "reply": "Done: I have noted the sweater. I will tell you as soon as I find who it fits."
   },
   {
    "state": "new",
@@ -100,7 +100,7 @@
    "expected": "nothing",
    "did": "nothing",
    "ok": true,
-   "reply": "Which size? For a child, the age is enough."
+   "reply": "What size is the jacket?"
   },
   {
    "state": "new",
@@ -108,7 +108,7 @@
    "expected": "nothing",
    "did": "nothing",
    "ok": true,
-   "reply": "Sorry, samajh nahi aaya. Aapke paas kuch dene ko hai, ya kuch chahiye?"
+   "reply": "Bachhe ki jacket ka size kya hai, ya bachha kitne saal ka hai?"
   },
   {
    "state": "new",
@@ -116,7 +116,7 @@
    "expected": "nothing",
    "did": "nothing",
    "ok": true,
-   "reply": "What kind of warm clothes would you like to give away, and what size are they?"
+   "reply": "What kind of warm clothes would you like to give away?"
   },
   {
    "state": "new",
@@ -124,7 +124,7 @@
    "expected": "nothing",
    "did": "nothing",
    "ok": true,
-   "reply": "माफ़ कीजिए, समझ नहीं आया। आपके पास कुछ देने को है, या कुछ चाहिए?"
+   "reply": "आप कौन सा गर्म कपड़ा देना चाहते हैं?"
   },
   {
    "state": "new",
@@ -132,7 +132,7 @@
    "expected": "save_need",
    "did": "save_need",
    "ok": true,
-   "reply": "Maine save kar liya hai ki aapko M size ki jacket chahiye. Jaise hi koi jacket milegi, main aapko bataungi."
+   "reply": "Maine note kar liya hai ki aapko M size ki jacket chahiye. Jaise hi koi jacket milegi, main aapko bataungi."
   },
   {
    "state": "new",
@@ -140,7 +140,7 @@
    "expected": "save_need",
    "did": "save_need",
    "ok": true,
-   "reply": "Maine note kar liya hai ki aapko beti ke liye sweater chahiye. Kya aapke paas koi aisi garam cheez hai jo aap kisi aur ko de sakein?"
+   "reply": "Sweater ki zaroorat note kar li. Milte hi bataungi."
   },
   {
    "state": "new",
@@ -148,7 +148,7 @@
    "expected": "save_need",
    "did": "save_need",
    "ok": true,
-   "reply": "I have noted that you need a blanket for your grandmother."
+   "reply": "I have noted that you need a blanket for your grandmother. I will let you know as soon as one comes along."
   },
   {
    "state": "new",
@@ -156,7 +156,7 @@
    "expected": "save_need",
    "did": "save_need",
    "ok": true,
-   "reply": "माँ के लिए शॉल का इंतज़ाम हो जाएगा।"
+   "reply": "शॉल की ज़रूरत लिख ली। मिलते ही बताऊँगी।"
   },
   {
    "state": "new",
@@ -172,15 +172,15 @@
    "expected": "save_need",
    "did": "save_need",
    "ok": true,
-   "reply": "I have noted that you need a size 6 sweater for your son, and I will let you know as soon as I find one."
+   "reply": "I have noted that you need a sweater for your son in size 6. Does he have a jacket that he has outgrown?"
   },
   {
    "state": "new",
    "text": "raat ko bahut thand lagti hai, ek kambal mil sakta hai kya",
    "expected": "save_need",
-   "did": "nothing",
-   "ok": false,
-   "reply": "Hum sirf sweater, jacket, shawl ya blanket aage badhate hain, kambal nahi. Kya aapke paas koi shawl ya jacket ho sakti hai?"
+   "did": "save_need",
+   "ok": true,
+   "reply": "Maine note kar liya hai ki aapko kambal chahiye, milte hi bataungi."
   },
   {
    "state": "new",
@@ -188,7 +188,7 @@
    "expected": "nothing",
    "did": "nothing",
    "ok": true,
-   "reply": "Aapko kis size ki jacket chahiye?"
+   "reply": "Apko jacket kis size me chahiye?"
   },
   {
    "state": "new",
@@ -196,7 +196,7 @@
    "expected": "nothing",
    "did": "nothing",
    "ok": true,
-   "reply": "क्या आपको जैकेट या स्वेटर चाहिए, और आपका साइज़ क्या है?"
+   "reply": "ज़रूर, आपको किस साइज़ का जैकेट चाहिए?"
   },
   {
    "state": "new",
@@ -204,7 +204,7 @@
    "expected": "save_need",
    "did": "save_need",
    "ok": true,
-   "reply": "Purana jacket ka size kya tha?"
+   "reply": "Purana wala size kya tha? Woh size milte hi kisi aur ke kaam aa jayega."
   },
   {
    "state": "new",
@@ -212,7 +212,7 @@
    "expected": "save_need",
    "did": "save_need",
    "ok": true,
-   "reply": "And what size is the old one? Once yours arrives, it can go to someone else."
+   "reply": "And what size is the old sweater?"
   },
   {
    "state": "new",
@@ -220,7 +220,7 @@
    "expected": "save_need",
    "did": "save_need",
    "ok": true,
-   "reply": "जैकेट का पुराना साइज क्या था?"
+   "reply": "पुरानी जैकेट का साइज क्या है?"
   },
   {
    "state": "new",
@@ -228,7 +228,7 @@
    "expected": "ask_where_someone_is",
    "did": "ask_where_someone_is",
    "ok": true,
-   "reply": "Station ke paas exact kahan par hain, kya aap jagah bata sakte hain?"
+   "reply": "Woh kahan hain? Location bhej do. Unki photo mat lena."
   },
   {
    "state": "new",
@@ -236,7 +236,7 @@
    "expected": "ask_where_someone_is",
    "did": "ask_where_someone_is",
    "ok": true,
-   "reply": "Please call 112 right away. Where is he sleeping?"
+   "reply": "Please call 112 first if he is in danger. Where is he?"
   },
   {
    "state": "new",
@@ -244,7 +244,7 @@
    "expected": "ask_where_someone_is",
    "did": "ask_where_someone_is",
    "ok": true,
-   "reply": "वे कहाँ हैं? लोकेशन भेज दीजिए। उनकी फ़ोटो मत लीजिए।"
+   "reply": "वह औरत कहाँ है? कृपया जगह का नाम या पता बता दीजिए।"
   },
   {
    "state": "new",
@@ -260,7 +260,7 @@
    "expected": "nothing",
    "did": "nothing",
    "ok": true,
-   "reply": "Hello! Silsila mein aapka swagat hai. Kya aapke paas koi garam kapda hai jo aap kisi ko dena chahte hain, ya aapko khud kisi ke liye chahiye?"
+   "reply": "Namaste, silsila mein aapka swagat hai. Aap kya dena ya lena chahte hain?"
   },
   {
    "state": "new",
@@ -268,7 +268,7 @@
    "expected": "nothing",
    "did": "nothing",
    "ok": true,
-   "reply": "Main Silsila hoon. Hum yahan garm kapdon ki aapsi ladi banate hain taaki sabko sardi mein garmahat mile."
+   "reply": "Main Silsila hoon. Hum yahan garam kapde aapas mein baatne mein madad karte hain."
   },
   {
    "state": "new",
@@ -276,7 +276,7 @@
    "expected": "nothing",
    "did": "nothing",
    "ok": true,
-   "reply": "Hum sirf garam kapde aage badhate hain, paise nahi. Aapke paas dene ya lene ke liye koi sweater, jacket, shawl ya kambal hai kya?"
+   "reply": "Hum sirf garam kapde aage badhate hain, paise nahi. Aapke paas dene ya lene ke liye koi shawl, blanket, sweater ya jacket hai kya?"
   },
   {
    "state": "new",
@@ -284,7 +284,7 @@
    "expected": "nothing",
    "did": "nothing",
    "ok": true,
-   "reply": "Silsila mein hum sirf garam kapde - jaise sweater, jacket, shawl aur blanket - aage badhate hain. Kya aapke paas dene ke liye koi aisi cheez hai?"
+   "reply": "Bed nahi, hum sirf sweater, jacket, shawl ya blanket aage badhate hain. Kya aap inmein se kuch dena chahte hain?"
   },
   {
    "state": "new",
@@ -378,9 +378,9 @@
    "state": "asked",
    "text": "maine kisi aur se le liya",
    "expected": "decline",
-   "did": "nothing",
-   "ok": false,
-   "reply": "Maine kisi aur se le liya. Kya aap is handover mein hissa nahi lena chahte?"
+   "did": "decline",
+   "ok": true,
+   "reply": "Koi baat nahi. Main doosra raasta dhoondh rahi hoon."
   },
   {
    "state": "asked",
@@ -388,7 +388,7 @@
    "expected": "nothing",
    "did": "nothing",
    "ok": true,
-   "reply": "Mujhe nahi pata ki doosre log kahan hain, sabki jagah alag hoti hai. Kya aap is handover ka hissa banenge?"
+   "reply": "Mujhe unki jagah ya number nahi pata hai, kyuki yeh sab private hota hai. Aap handover ke liye taiyar hain kya?"
   },
   {
    "state": "asked",
@@ -396,7 +396,7 @@
    "expected": "nothing",
    "did": "nothing",
    "ok": true,
-   "reply": "Theek hai, aap soch lijiye. Jab tay ho toh mujhe bataiyega."
+   "reply": "Thik hai, aap soch lijiye. Jab tay ho toh bataiyega."
   },
   {
    "state": "asked",
@@ -404,7 +404,7 @@
    "expected": "nothing",
    "did": "nothing",
    "ok": true,
-   "reply": "Kisi aur ka number ya pata humare paas nahi hota. Kya aap bataye gaye handover mein hissa lena chahenge?"
+   "reply": "Sorry, samajh nahi aaya. Aapke paas kuch dene ko hai, ya kuch chahiye?"
   },
   {
    "state": "receiving",
@@ -436,7 +436,7 @@
    "expected": "nothing",
    "did": "nothing",
    "ok": true,
-   "reply": "Theek hai, jab item aapke haath mein aa jaye toh bataiyega."
+   "reply": "Item abhi raste mein hai. Jab aapke haath mein aa jaye, mujhe batana."
   },
   {
    "state": "receiving",
@@ -444,7 +444,7 @@
    "expected": "nothing",
    "did": "nothing",
    "ok": true,
-   "reply": "Usne aapko dhokha diya. Kya aap chahte hain ki main kisi aur se milne ki koshish karun?"
+   "reply": "Aapne bataya ki woh nahi aaya, toh kya hum koi aur waqt ya jagah tay karein?"
   },
   {
    "state": "receiving",

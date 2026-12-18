@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -34,6 +35,7 @@ from .words import BUTTONS, kind_word, language_of, meaning, say
 
 log = logging.getLogger(__name__)
 TURNS = 6
+PATIENCE = 7  # seconds for one model. Someone is looking at the typing dots
 # "It doesn't fit" is left out: it needs a question back.
 TAPS = {b.lower() for pair in BUTTONS["yes_no"] for b in pair} | {pair[0].lower() for pair in BUTTONS["got_it"]}
 BARE_YES = set("haan ha han ji theek thik hai ok okay yes sure हाँ हां जी ठीक है".split())
@@ -89,42 +91,55 @@ class Listener:
         self._used: set[str] = set()
         self.finish: Callable[[], None] = lambda: None  # ends the agent's turn
         self.settled = False
+        self._acting, self._closed = threading.RLock(), False
+
+    def close(self) -> None:
+        """Nothing this model does from now on counts. Waits for an action that is already running."""
+        with self._acting:
+            self._closed = True
 
     def _settle(self, name: str, act: Callable[[], Outcome], refuse: bool = False) -> str:
         """An action other people rely on. It ends the turn, and our own exact words say what was done."""
-        result = self._do(name, act, refuse)
-        if self.steps[-1].ok:
-            self.settled = True
-            self.finish()
+        with self._acting:
+            result = self._do(name, act, refuse)
+            if not self._closed and self.steps[-1].ok:
+                self.settled = True
+                self.finish()
         return result
 
     def _close(self, name: str, act: Callable[[], Outcome]) -> str:
         """Closing a handover. If the rules refuse, our own words say so, because a model might gloss over it."""
+        if self._closed:
+            return "Too late."
         if self.only_if or (self.asking and self.moment() == "receiving"):
             return "They asked about it, or said what they will do once it arrives. Nothing is done yet. If that was a yes, use agree."
-        try:
-            return self._settle(name, act, refuse=True)
-        except NotAllowed:
-            self.steps.append(Step(name, REFUSED, ok=False))
-            self.outcomes.append(self.desk.not_yet())
-            self.settled = True
-            self.finish()
-            return "Not done: the rules do not allow it."
+        with self._acting:
+            try:
+                return self._settle(name, act, refuse=True)
+            except NotAllowed:
+                self.steps.append(Step(name, REFUSED, ok=False))
+                self.outcomes.append(self.desk.not_yet())
+                self.settled = True
+                self.finish()
+                return "Not done: the rules do not allow it."
 
     def _do(self, name: str, act: Callable[[], Outcome], refuse: bool = False) -> str:
-        if name in self._used:
-            return "You already did this for this message. Answer the person now."
-        try:
-            outcome = act()
-        except (RuleBroken, NotAllowed) as problem:
-            if refuse and isinstance(problem, NotAllowed):
-                raise
-            self.steps.append(Step(name, str(problem), ok=False))
-            return f"Not done: {problem}"
-        self._used.add(name)
-        self.outcomes.append(outcome)
-        self.steps.append(Step(name, outcome.say))
-        return f"Done: {say_outcome(outcome, 'en', self.desk)}"
+        with self._acting:
+            if self._closed:
+                return "Too late."
+            if name in self._used:
+                return "You already did this for this message. Answer the person now."
+            try:
+                outcome = act()
+            except (RuleBroken, NotAllowed) as problem:
+                if refuse and isinstance(problem, NotAllowed):
+                    raise
+                self.steps.append(Step(name, str(problem), ok=False))
+                return f"Not done: {problem}"
+            self._used.add(name)
+            self.outcomes.append(outcome)
+            self.steps.append(Step(name, outcome.say))
+            return f"Done: {say_outcome(outcome, 'en', self.desk)}"
 
     def tools(self) -> list:
         desk = self.desk
@@ -366,7 +381,7 @@ def answer(
                 tool_executor=SequentialToolExecutor(),  # the tools share one book
             )
             listener.finish = lambda agent=agent: agent.cancel(after_current_tools=True)
-            words = EMOJI.sub("", str(agent(text[:1000], limits=Limits(turns=TURNS)))).strip()
+            words = _in_time(lambda agent=agent: EMOJI.sub("", str(agent(text[:1000], limits=Limits(turns=TURNS)))).strip(), listener)
         except Exception as problem:
             log.warning("%s failed: %s", brain.name, type(problem).__name__)
             words = ""
@@ -380,11 +395,36 @@ def answer(
             return Reply(
                 say_outcome(forgotten, language, desk), forgotten.messages, brain.name, language, [Step(forgotten.say, "done")]
             )
+        if words and "?" in words and listener.outcomes and listener.outcomes[-1].say in ("offer_saved", "need_saved"):
+            words = say_outcome(listener.outcomes[-1], language, desk)  # it is saved, so there is nothing left to ask
         if words and not listener.settled:
             return Reply(words[:600], messages, brain.name, language, steps)
         if listener.outcomes:  # it acted and then failed, so do not act again
             return Reply(say_outcome(listener.outcomes[-1], language, desk), messages, brain.name, language, steps)
     return without_a_model(desk, text, language)
+
+
+def _in_time(ask: Callable[[], str], listener: Listener) -> str:
+    """The model's answer, or an error if it dawdles. A late model can no longer act."""
+    got: list = []
+
+    def run() -> None:
+        try:
+            got.append(ask())
+        except Exception as problem:
+            got.append(problem)
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(PATIENCE)
+    listener.close()
+    if not got and listener.settled:
+        return ""  # it did what was asked, and our own words say so
+    if not got:
+        raise TimeoutError
+    if isinstance(got[0], Exception):
+        raise got[0]
+    return got[0]
 
 
 def _only_if(text: str) -> bool:

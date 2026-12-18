@@ -67,7 +67,7 @@ Simulated neighbourhoods of 200 people with about 30 spare items, averaged over 
 
 Chains do **not** reach more people outside than one-to-one giving. They reach about the same number, slightly fewer when many people drop out (17 against 19 at 30%). The gain is everyone in between.
 
-On 60 short messages in Hindi, Hinglish and English, written and labelled by the author, Gemini 3.5 Flash-Lite did the right thing for 56 (three of the 60 timed out and went to the keyword reader). The keyword reader alone gets 48. It is a small set, so treat it as a check and not a benchmark.
+On 60 short messages in Hindi, Hinglish and English, written and labelled by the author, Gemini 3.5 Flash-Lite did the right thing for 58 (four of the 60 timed out and went to the keyword reader; two earlier runs got 56 and 57). The keyword reader alone gets 48. It is a small set, so treat it as a check and not a benchmark.
 
 For repairs, the author wrote 24 situations with sensible answers before any model saw them. Twelve were never used to improve the agent.
 

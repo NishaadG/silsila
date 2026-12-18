@@ -1,5 +1,6 @@
 import json
 import re
+import time
 from pathlib import Path
 
 import pytest
@@ -271,3 +272,28 @@ def test_every_message_the_code_asks_for_exists():
     source = "".join(p.read_text(encoding="utf-8") for p in Path(silsila.__file__).parent.glob("*.py"))
     asked = set(re.findall(r"\bsay\(\"(\w+)\"", source)) | set(re.findall(r"_message\([^\n]*?, \"(\w+)\"", source))
     assert len(asked) > 8 and asked - {"join_chain"} <= set(TEXTS)
+
+
+def test_a_slow_model_is_replaced_and_cannot_act_later(monkeypatch):
+    monkeypatch.setattr("silsila.agent.PATIENCE", 0.3)
+    b = book([person("asha")])
+    slow, model = brain([("save_offer", {"kind": "shawl"})], "Ho gaya", name="slow")
+    stream = model.stream
+
+    async def late(*args, **kwargs):
+        time.sleep(0.8)
+        async for part in stream(*args, **kwargs):
+            yield part
+
+    model.stream = late
+    quick, _ = brain([("save_offer", {"kind": "blanket"})], "Likh liya", name="quick")
+    assert answer(b, "asha", "kuch dena hai", NOW, models=[slow, quick]).by == "quick"
+    time.sleep(1)
+    assert b.members["asha"].person.passes_on.kind == "blanket"
+
+
+def test_nothing_more_is_asked_once_it_is_saved():
+    b = book([person("asha")])
+    model, _ = brain([("save_offer", {"kind": "blanket"})], "Yeh aap kisko dena chahti hain?")
+    reply = answer(b, "asha", "ek kambal dena hai", NOW, models=[model])
+    assert "?" not in reply.text and reply.by == "scripted"
